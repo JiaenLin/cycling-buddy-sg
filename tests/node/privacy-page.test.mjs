@@ -179,7 +179,7 @@ test('the page is registered, linked from About, and loads nothing third-party',
     assert.ok(supplemental.includes(file), `${file} must be a hashed, HTTP-verified deployment asset`);
   }
   const sw = read('sw.js');
-  assert.ok(sw.includes("endsWith('/what-we-collect.html') ? 'what-we-collect.html'"),
+  assert.ok(sw.includes("/^(?:feedback|what-we-collect)\\.html$/.test(rel) ? rel"),
     'sw.js must serve the page itself on navigation (not the map shell)');
   const url = 'https://cyclingbuddysg.com/what-we-collect.html';
   assert.ok(read('sitemap.xml').includes(`<loc>${url}</loc>`), 'sitemap.xml must list the page');

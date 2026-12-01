@@ -4,6 +4,7 @@
 
 ## Key facts
 - Name: Cycling Buddy SG
+- Also known as: CyclingBuddy, CyclingBuddy SG, Cycling Buddy Singapore
 - Author / creator: Lin Jiaen (https://github.com/JiaenLin)
 - URL: https://cyclingbuddysg.com/
 - Former URL: https://jiaenlin.github.io/cycling-buddy-sg/ (still serves the same app; links there keep working)

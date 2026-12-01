@@ -47,7 +47,7 @@ Browser geolocation --> in-memory map/route/recording --> local GPX download
 On the legacy address, production and preview are served from one shared origin,
 `https://jiaenlin.github.io`, along with every other GitHub Pages site of the account. localStorage,
 CacheStorage and permissions such as geolocation are origin-wide. Channels avoid collisions by naming
-only: per-channel cache names and a `preview:` key prefix. From cbsg-v56 production is
+only: per-channel cache names and a `preview:` key prefix. From cbsg-v57 production is
 `https://cyclingbuddysg.com` and preview `https://preview.cyclingbuddysg.com`: separate origins, so
 real isolation. See `docs/operations/RELEASE_CHANNELS.md`.
 

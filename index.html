@@ -4,8 +4,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cycling Buddy SG — Singapore Cycling Map, Routes &amp; Rain Radar</title>
-<meta name="description" content="The free cycling map for Singapore: all 7 Park Connector (PCN) loops, LTA cycling paths, the Rail Corridor, every park &amp; nature reserve, and bike parking island-wide. Offline turn-by-turn routes with bridge &amp; underpass alerts, live NEA rain plus UV &amp; PM2.5 air quality, and GPX ride recording. Installs from your browser — no app store.">
+<title>Cycling Buddy SG: Singapore Cycling Map &amp; PCN Route Planner</title>
+<meta name="description" content="Cycling Buddy SG (CyclingBuddy): the free Singapore cycling map. All 7 park connector loops, offline routes that prefer them, bike parking and live rain.">
 <meta name="author" content="Lin Jiaen">
 <link rel="canonical" href="https://cyclingbuddysg.com/">
 <meta property="og:type" content="website">
@@ -31,15 +31,15 @@
       "name": "Lin Jiaen",
       "url": "https://github.com/JiaenLin",
       "sameAs": ["https://github.com/JiaenLin"],
-      "jobTitle": "Software Engineer",
       "knowsAbout": ["Singapore Park Connector Network", "cycling in Singapore", "web mapping", "Progressive Web Apps"]
     },
     {
       "@type": "WebApplication",
       "@id": "https://cyclingbuddysg.com/#app",
       "name": "Cycling Buddy SG",
-      "alternateName": "Cycling Buddy Singapore",
+      "alternateName": ["Cycling Buddy Singapore", "CyclingBuddy", "CyclingBuddy SG", "CyclingBuddySG"],
       "url": "https://cyclingbuddysg.com/",
+      "sameAs": ["https://github.com/JiaenLin/cycling-buddy-sg", "https://t.me/cyclingbuddysg"],
       "description": "Cycling Buddy SG is a free, offline-capable cycling map for Singapore covering all 7 Park Connector (PCN) loops, LTA cycling paths, the Rail Corridor, 305 parks and nature reserves, and 396 bike parking racks. It offers turn-by-turn routing that prefers park connectors, a live NEA rain radar, and ride recording with GPX export.",
       "applicationCategory": "TravelApplication",
       "operatingSystem": "Any",
@@ -90,6 +90,7 @@
     if(m=document.querySelector('link[rel="manifest"]')) m.setAttribute('href','manifest.preview.webmanifest');
     if(t=document.querySelector('meta[name="apple-mobile-web-app-title"]')) t.setAttribute('content','CB Preview');
     document.title='Cycling Buddy SG (Preview)';
+    m=document.createElement('meta'); m.name='robots'; m.content='noindex, nofollow'; document.head.appendChild(m);   // preview only
   }
   if(h.indexOf('#cbsg-handoff=')) return;
   try{

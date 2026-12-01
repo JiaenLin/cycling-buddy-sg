@@ -1,7 +1,7 @@
 # Domain move: jiaenlin.github.io/cycling-buddy-sg → cyclingbuddysg.com
 
 Runbook for moving Cycling Buddy SG to **https://cyclingbuddysg.com/** without a single rider losing
-saved places, and without losing search ranking. The code shipped in **cbsg-v56** with the handoff
+saved places, and without losing search ranking. The code shipped in **cbsg-v57** with the handoff
 switched **off** (`handoff.json` = `{"accept":false}`). Everything below that touches DNS, GitHub
 settings or a push is a manual owner step.
 
@@ -54,7 +54,7 @@ Google sends ~42 % of referred visits, so the old address must stay an ordinary 
   WhatsApp, Telegram, Slack, Discord, Lighthouse, HeadlessChrome, or any `…bot/` token). The old
   address answers 200 with no `noindex` and no meta refresh. Both are tested (`tests/node/handoff.test.mjs`,
   `tests/browser/handoff.spec.mjs`, `scripts/verify.mjs`).
-- **Cross-domain canonical, shipped in v56 — only once the new domain serves.** `index.html` and
+- **Cross-domain canonical, shipped in v57 — only once the new domain serves.** `index.html` and
   `what-we-collect.html` carry `<link rel="canonical">` to https://cyclingbuddysg.com/. The canonical
   reaches the OLD address only when the same commit is promoted to the legacy `production` branch,
   and step 6 below allows that only after https://cyclingbuddysg.com/ serves the exact commit over
@@ -65,6 +65,17 @@ Google sends ~42 % of referred visits, so the old address must stay an ordinary 
   riders are moved. If the new domain ever stops serving, revert the canonical in a release.
 - `sitemap.xml`, `robots.txt` (which only takes effect at a domain root, so it starts working on the
   new domain), JSON-LD, `og:url`, `llms.txt` and the README point at the new domain.
+- From the SEO plan (`docs/growth/SEO_PLAN.md` on `agent/seo-pages`, §6.1–6.7), v57 also carries: a
+  ≤160-character description with the press spelling "CyclingBuddy", a shorter title, JSON-LD
+  `alternateName` and `sameAs`, a script-injected `noindex` on preview only (identical files, so it
+  cannot be in the HTML; preview is not Disallowed in robots.txt, or Google would never see it), the
+  service-worker navigation fix the ride guides need, `lastmod` in the sitemap, "Also known as" in
+  llms.txt and the CyclingBuddy spelling in the README.
+- **TODO when the ride guides ship** (not before: these URLs would 404 today): add
+  `Sitemap: https://cyclingbuddysg.com/sitemap-ride.xml` to `robots.txt` (and update its pin in
+  `tests/node/handoff.test.mjs`), the "Ride guides" sections of `llms.txt` and the README, the
+  `中文骑行指南` link under the README's first line, and JSON-LD `hasPart`. JSON-LD `subjectOf` (the CNA
+  and 8world articles) and the "In the news" lines wait for the founder to confirm the article URLs.
 
 ## DNS (Vercel DNS for cyclingbuddysg.com)
 
@@ -113,7 +124,7 @@ domain adds its own apex/wildcard records).
 
 ## Order of operations
 
-Steps 1–2 need no code and can be done days ahead. Do steps 3–6 in one sitting: once v56 is on `main`,
+Steps 1–2 need no code and can be done days ahead. Do steps 3–6 in one sitting: once v57 is on `main`,
 the scheduled health check (`release/channels.json` on `main`) expects `cyclingbuddysg-web` `main` to
 exist and https://cyclingbuddysg.com/ to serve it, and reports a failure until step 5 is done. Run the
 "Production health and governance" workflow by hand after step 6.
@@ -125,23 +136,23 @@ exist and https://cyclingbuddysg.com/ to serve it, and reports a failure until s
    check and the certificate; tick **Enforce HTTPS**. The new apex serves a 404 until step 5 — nothing
    points at it yet. The old preview path starts redirecting to the preview host (preview testers
    reinstall; their `preview:` data on the old origin is not moved).
-3. **Merge v56** into `main` of the development repository through the protected PR flow; note the
+3. **Merge v57** into `main` of the development repository through the protected PR flow; note the
    candidate SHA. Generate the baseline:
    `npm run release:manifest -- --tier 3 --justification "domain move, handoff off" --rollback <v50 SHA> --preview-url https://preview.cyclingbuddysg.com/`.
 4. **Preview:** `git push https://github.com/JiaenLin/cycling-buddy-sg-preview.git <SHA>:refs/heads/main`;
    watch its "Publish GitHub Pages" run; then
-   `npm run release:verify-deployment -- release/baselines/cbsg-v56.json --url https://preview.cyclingbuddysg.com/`
+   `npm run release:verify-deployment -- release/baselines/cbsg-v57.json --url https://preview.cyclingbuddysg.com/`
    and a quick phone check.
 5. **New production:** push the same SHA to `cyclingbuddysg-web` `main`; watch the publish run. Check
    it serves before anything points at it:
-   `npm run release:verify-deployment -- release/baselines/cbsg-v56.json --url https://cyclingbuddysg.com/`
+   `npm run release:verify-deployment -- release/baselines/cbsg-v57.json --url https://cyclingbuddysg.com/`
    (all assets match), `curl -sI https://cyclingbuddysg.com/` → `200`,
    `curl -s https://cyclingbuddysg.com/handoff.json` → `{"accept":false}`,
    `curl -sI https://www.cyclingbuddysg.com/` → `301` to the apex.
 6. **Legacy production:** only now fast-forward the old repository's `production` branch to the same
    SHA (this is what puts the cross-domain canonical on the old address). Then
    `curl -sI https://jiaenlin.github.io/cycling-buddy-sg/` must be `200` (never 301), and
-   `npm run release:verify-deployment -- release/baselines/cbsg-v56.json` verifies both production
+   `npm run release:verify-deployment -- release/baselines/cbsg-v57.json` verifies both production
    surfaces; `npm run health:production` checks both too.
 7. **Search Console and listings** (below).
 8. **Go-live phone test** (below), with the switch still off.
@@ -204,4 +215,4 @@ the sheet, and About on the new address offers "Bring your saved places over".
 | Handoff or receiver bug | `git revert` the flip (`accept:false`, pin restored); push that SHA to `cyclingbuddysg-web` `main` first (fastest), then preview and legacy to re-align | moves stop within ~1 minute of the deploy; old data was never deleted, so a fixed release re-merges |
 | Canonical harming search | revert the canonical/`og:url` lines in a release | Google re-reads the old address as canonical |
 | Old address 301s (a domain was set on the old repo or on `jiaenlin.github.io`) | remove that custom domain immediately | the old path serves again; riders' storage was never touched. As a last resort a rescue page can be published from `JiaenLin/jiaenlin.github.io`, which shares the old origin and can read its storage |
-| Whole v56 | forward-version: a new commit restoring the v50 runtime with a new `VERSION`, promoted to all three | DNS and repositories can stay as they are |
+| Whole v57 | forward-version: a new commit restoring the previous release's runtime with a new `VERSION`, promoted to all three | DNS and repositories can stay as they are |

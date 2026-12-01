@@ -13,7 +13,7 @@ preview) restarts the candidate after a new commit.
 The machine-readable channel contract is `release/channels.json`. Preview participation is opt-in
 by visiting its separate URL.
 
-## Addresses after the domain move (cbsg-v56)
+## Addresses after the domain move (cbsg-v57)
 
 | Channel | Repository and branch | Address | Publishing |
 |---|---|---|---|

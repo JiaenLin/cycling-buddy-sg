@@ -1,6 +1,6 @@
 /* Cycling Buddy SG PWA service worker — offline app shell + runtime basemap tile cache
    © 2026 Lin Jiaen · All rights reserved */
-const VERSION = 'cbsg-v56';
+const VERSION = 'cbsg-v57';
 
 // Channel: preview on preview.cyclingbuddysg.com or the old /cycling-buddy-sg-preview/ path. On
 // jiaenlin.github.io both channels share one origin and CacheStorage, so caches are named per channel
@@ -80,18 +80,17 @@ self.addEventListener('fetch', e => {
   // so counts always register and the tile cache stays clean. (gc.zgo.at kept for older clients.)
   if(url.hostname === 'gc.zgo.at' || url.hostname.endsWith('.goatcounter.com')) return;
 
-  // App navigations -> serve the matching cached page (offline-first). The feedback and "What we
-  // collect" pages are their own documents, so route them there; everything else is the main app
-  // shell. Reads are scoped to this channel's SHELL cache so a stray same-origin cache from the other
-  // channel can never be served. what-we-collect.html is kept out of the eager shell (offline-shell
-  // byte budget), so it is cached the first time it opens online and then works offline too.
+  // Navigations: only the app's own pages come from this channel's SHELL cache, offline-first (the scope
+  // root and index.html, feedback.html, and what-we-collect.html, cached on its first online view). Other
+  // pages in scope, e.g. the ride guides (ride/…, zh/ride/…), are not the app: network first, a copy kept
+  // for offline, never the app shell.
   if(req.mode === 'navigate'){
-    const page = url.pathname.endsWith('/feedback.html') ? 'feedback.html'
-      : url.pathname.endsWith('/what-we-collect.html') ? 'what-we-collect.html' : 'index.html';
-    e.respondWith(caches.open(SHELL).then(c => c.match(page).then(r => r || fetch(req).then(res => {
-      if(page === 'what-we-collect.html' && res && res.ok && !res.redirected) c.put(page, res.clone());
+    const rel = url.pathname.slice(new URL(self.registration.scope).pathname.length);
+    const page = rel === '' || rel === 'index.html' ? 'index.html' : /^(?:feedback|what-we-collect)\.html$/.test(rel) ? rel : null;
+    e.respondWith(caches.open(SHELL).then(c => (page ? c.match(page) : Promise.resolve()).then(r => r || fetch(req).then(res => {
+      if((!page || page === 'what-we-collect.html') && res.ok && !res.redirected) c.put(page || req, res.clone());
       return res;
-    }))));
+    }).catch(() => c.match(page || req).then(r => r || Response.error())))));
     return;
   }
 
@@ -111,7 +110,7 @@ self.addEventListener('fetch', e => {
   if(sameOrigin){
     e.respondWith(
       caches.open(SHELL).then(cache => cache.match(req).then(hit => hit || fetch(req).then(res => {
-        if(res.ok) cache.put(req, res.clone());
+        if(res.ok) cache.put(req, res.clone());   // never keep an error page
         return res;
       }).catch(() => hit)))
     );

@@ -344,6 +344,9 @@ test.describe('domain move handoff', () => {
     expect(await decision(page)).toBe('stay');
     expect(state.probes).toEqual([]);
     expect(page.url()).toBe(OLD);
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);           // production: indexable
+    await settle(page); await page.goto('https://preview.cyclingbuddysg.com/', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');   // preview: never indexed
 
     const crawler = await browser.newContext({
       javaScriptEnabled: false,
@@ -358,8 +361,8 @@ test.describe('domain move handoff', () => {
       const response = await noJs.goto(OLD, { waitUntil: 'domcontentloaded' });
       expect(response.status()).toBe(200);
       expect(noJs.url()).toBe(OLD);
-      expect(await noJs.title()).toBe('Cycling Buddy SG — Singapore Cycling Map, Routes & Rain Radar');
-      expect(await noJs.locator('meta[name="description"]').getAttribute('content')).toMatch(/^The free cycling map for Singapore/);
+      expect(await noJs.title()).toBe('Cycling Buddy SG: Singapore Cycling Map & PCN Route Planner');
+      expect(await noJs.locator('meta[name="description"]').getAttribute('content')).toMatch(/^Cycling Buddy SG \(CyclingBuddy\): the free Singapore cycling map/);
       expect(await noJs.locator('link[rel="canonical"]').getAttribute('href')).toBe(NEW);
       expect(await noJs.locator('meta[name="robots"]').count()).toBe(0);
       expect(await noJs.locator('meta[http-equiv="refresh"]').count()).toBe(0);

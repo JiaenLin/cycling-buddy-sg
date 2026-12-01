@@ -465,8 +465,10 @@ function checkHtmlAndManifest() {
     assert(canonicals.length === 1 && canonicals[0].startsWith('https://cyclingbuddysg.com/'),
       `${file}: exactly one canonical link on https://cyclingbuddysg.com/ required`);
   }
-  assert(/<title>[^<]{20,}<\/title>/.test(html) && /<meta name="description" content="[^"]{80,}">/.test(html),
-    'index.html: crawlable title and description required');
+  assert(/<title>[^<]{20,}<\/title>/.test(html) && /<meta name="description" content="[^"]{80,160}">/.test(html),
+    'index.html: crawlable title and a description of 80-160 characters required');
+  assert(/<meta name="description" content="[^"]*CyclingBuddy[^"]*">/.test(html),
+    'index.html: the description must carry the press spelling "CyclingBuddy" (docs/growth/SEO_PLAN.md)');
   assert(/<script async src="handoff\.js"><\/script>/.test(html) && html.indexOf('src="handoff.js"') > html.indexOf('src="app.js"'),
     'index.html: handoff.js must load async after app.js (the app never waits for or depends on it)');
   return `${ids.length} unique DOM ids, ${referencedIds.size} app references, ${localAssets.size} local assets; frozen manifest ids; indexable`;

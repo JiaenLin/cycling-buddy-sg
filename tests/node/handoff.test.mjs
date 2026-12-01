@@ -42,14 +42,18 @@ function arrive(url, local = storage()) {
   const u = new URL(url);
   const replaced = [];
   const window = {};
+  const added = [];
   const context = {
     window, localStorage: local, atob,
     location: { hostname: u.hostname, pathname: u.pathname, search: u.search, hash: u.hash },
     history: { replaceState: (state, title, next) => replaced.push(next) },
-    document: { querySelector: () => null, title: 'Cycling Buddy SG' }
+    document: {
+      querySelector: () => null, title: 'Cycling Buddy SG',
+      createElement: tag => ({ tag }), head: { appendChild: element => added.push(element) }
+    }
   };
   vm.runInNewContext(RECEIVER, context);
-  return { local, replaced, gc: window.goatcounter };
+  return { local, replaced, gc: window.goatcounter, added: plain(added), title: context.document.title };
 }
 const NEW = 'https://cyclingbuddysg.com/';
 
@@ -356,8 +360,9 @@ test('both addresses stay crawlable: real HTML title, description and content wi
   // a crawler that does not run JavaScript sees, and it must be a complete, indexable page.
   const html = read('index.html');
   const noJs = html.replace(/<script\b[\s\S]*?<\/script>/gi, '');
-  assert.match(noJs, /<title>Cycling Buddy SG — Singapore Cycling Map, Routes &amp; Rain Radar<\/title>/);
-  assert.match(noJs, /<meta name="description" content="The free cycling map for Singapore[^"]{80,}">/);
+  assert.match(noJs, /<title>Cycling Buddy SG: Singapore Cycling Map &amp; PCN Route Planner<\/title>/);
+  const description = noJs.match(/<meta name="description" content="([^"]+)">/)[1];
+  assert.ok(description.length <= 160 && description.includes('CyclingBuddy'), description);
   assert.match(noJs, /<link rel="canonical" href="https:\/\/cyclingbuddysg\.com\/">/);
   assert.match(noJs, /<meta property="og:url" content="https:\/\/cyclingbuddysg\.com\/">/);
   for (const text of ['Park Connector Network (PCN)', 'Does it work offline?', 'Is Cycling Buddy SG free?', 'Your location stays on your device']) {
@@ -367,8 +372,22 @@ test('both addresses stay crawlable: real HTML title, description and content wi
   assert.doesNotMatch(html, /<meta[^>]+http-equiv=["']refresh["']/i, 'never a meta refresh');
   // Structured data names the new address throughout; the old address appears in it nowhere.
   const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
-  const urls = JSON.stringify(ld).match(/https:\/\/[^"\s#]+/g).filter(url => !/^https:\/\/(?:github\.com|schema\.org)\b/.test(url));
+  const urls = JSON.stringify(ld).match(/https:\/\/[^"\s#]+/g).filter(url => !/^https:\/\/(?:github\.com|schema\.org|t\.me)\b/.test(url));   // own profiles (sameAs)
   assert.ok(urls.length > 5 && urls.every(url => url.startsWith('https://cyclingbuddysg.com/')), urls.join(' '));
+  // The brand's other spellings (the press wrote "CyclingBuddy") and its own profiles, for disambiguation.
+  const app = ld['@graph'].find(node => node['@type'] === 'WebApplication');
+  assert.deepEqual(app.alternateName, ['Cycling Buddy Singapore', 'CyclingBuddy', 'CyclingBuddy SG', 'CyclingBuddySG']);
+  assert.deepEqual(app.sameAs, ['https://github.com/JiaenLin/cycling-buddy-sg', 'https://t.me/cyclingbuddysg']);
+  assert.equal('subjectOf' in app || 'hasPart' in app, false, 'news and guides only once confirmed / shipped');
+  // Preview is noindexed by script (identical files, so not in the HTML); production never is.
+  for (const url of ['https://preview.cyclingbuddysg.com/', 'https://jiaenlin.github.io/cycling-buddy-sg-preview/']) {
+    const run = arrive(url);
+    assert.deepEqual(run.added, [{ tag: 'meta', name: 'robots', content: 'noindex, nofollow' }], url);
+    assert.equal(run.title, 'Cycling Buddy SG (Preview)');
+  }
+  for (const url of [NEW, 'https://www.cyclingbuddysg.com/', 'https://jiaenlin.github.io/cycling-buddy-sg/', 'http://127.0.0.1:4173/']) {
+    assert.deepEqual(arrive(url).added, [], url);
+  }
   // The handoff never blocks the page: async, after app.js.
   assert.match(html, /<script src="app\.js"><\/script>\n<script async src="handoff\.js"><\/script>/);
   // robots.txt allows everything and names the new sitemap; the sitemap lists only the new address.
