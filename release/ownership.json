@@ -5,7 +5,7 @@
     "routing": ["router.js", "data/graph.json", "build/build_graph.py", "build/download_paths.py", "build/download_roads.py"],
     "serviceWorkerAndDeployment": ["sw.js", "manifest.webmanifest", "release/**", ".github/**", "scripts/**"],
     "data": ["data/**", "build/**", "release/data-sources.json"],
-    "privacyAndSecurity": ["SECURITY.md", "docs/security/**", "release/health-privacy.json", "release/security-inventory.json", "worker/**"],
+    "privacyAndSecurity": ["SECURITY.md", "docs/security/**", "release/health-privacy.json", "release/security-inventory.json", "worker/**", "metrics.js", "docs/data/METRICS.md"],
     "uiAndAccessibility": ["index.html", "style.css", "app.js", "docs/ACCESSIBILITY.md", "tests/accessibility/**"]
   },
   "reviewPolicy": {

@@ -19,7 +19,7 @@ const TILE_MAX = 800; // cap runtime tile cache entries
 const OWN_CACHE = new RegExp('^cbsg-.+-' + CHANNEL + '-(?:shell|tiles)$');
 
 const SHELL_ASSETS = [
-  './', 'index.html', 'style.css', 'app.js', 'router.js', 'manifest.webmanifest',
+  './', 'index.html', 'style.css', 'app.js', 'router.js', 'metrics.js', 'manifest.webmanifest',
   'feedback.html', 'feedback.css', 'feedback.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/goatcounter-count.js',
   'data/pcn.lines.geojson', 'data/pcn.meta.json',

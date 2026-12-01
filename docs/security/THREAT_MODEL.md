@@ -30,9 +30,9 @@ GitHub repository --reviewed immutable commit--> GitHub Pages / production branc
         |                   |                    |                                  |
         v                   v                    v                                  v
  OpenFreeMap tiles   data.gov.sg forecast   GoatCounter page count     Feedback Worker (Cloudflare)
- viewed tile area    generic islandwide API page metadata, no trace    feedback.html only: drawn
-                                                                       path/pin, note, handle,
-                                                                       rating, vote device token
+ viewed tile area    generic islandwide API + fixed event names;       feedback.html only: drawn
+                                            no ride trace, location    path/pin, note, handle,
+                                            or identifier              rating, vote device token
                                                                                  |
                                                                                  v
                                      owner: curl + Authorization: Bearer --> D1 database (cbsg-feedback)
@@ -55,6 +55,13 @@ upload, and browser geolocation is never transmitted. Its one ingestion API and 
 community feedback Worker, which receives only what a rider deliberately draws and types on the
 feedback page and publishes nothing until the owner approves it.
 
+GoatCounter receives page views plus a fixed list of event names, enumerated in
+`release/health-privacy.json` (`productAnalytics.events`) and defined in
+[docs/data/METRICS.md](../data/METRICS.md). The weekly-active and retention events (`active-week`,
+`first-active`, `retained-w4`) are decided on the device from two ISO-week strings kept in
+localStorage; no device identifier is created, and the stored weeks are never transmitted. Preview
+shares production's origin, so its events carry a `preview/` prefix and use a separate storage key.
+
 ## Primary threats and controls
 
 | Threat | Impact | Existing control | Required delta for future platform work |
@@ -65,6 +72,7 @@ feedback page and publishes nothing until the owner approves it.
 | Mixed/stale service-worker shell | Broken/offline client or update loop | Versioned complete precache, no automatic waiting-worker activation, exact asset manifest, recovery drill | Versioned API/data migrations and backward compatibility across supported app releases |
 | Route safety regression | Cyclist directed onto unsafe/inaccessible route | Expressway exclusion, fixed route fixtures, road warning, closure layers, Tier 3 gate | Independent routing-core package, route-contract corpus and field validation |
 | Location/ride disclosure | Physical privacy and safety harm | Local-only processing and export, synthetic monitoring, no identifiers; the feedback Worker receives only deliberately drawn geometry, never device location | Explicit opt-in, minimisation, encryption, deletion/export controls and DPIA before any sync feature |
+| Analytics drift into tracking | An identifier, location or free text leaks to GoatCounter | Event name only, no referrer; fixed list in `release/health-privacy.json` pinned to the code by a unit test; `metrics.js` is Tier 3 | Any new event or payload field needs a privacy review and a contract update first |
 | Third-party outage | Map/weather degradation | Offline shell/data, synthetic monitoring, weather fail-closed behaviour | Provider abstraction, documented degraded modes and multi-provider strategy where justified |
 | Shared GitHub Pages origin | Preview, or any other Pages site of the account, can read and overwrite production localStorage (including a ride in progress) and CacheStorage, and inherits the geolocation grant | Both channels run the same reviewed SHA. Per-channel cache names and the `preview:` key prefix prevent accidental collisions but are not a security boundary. Nothing secret is stored client-side | Move preview (or production) to its own origin before storing any account, token, synced data or other secret in the browser |
 | Denial of storage through tile cache | Offline failure/device pressure | 800-entry tile cap and versioned cache cleanup | Quotas per platform adapter and storage-pressure telemetry that contains no user content |

@@ -421,14 +421,14 @@ function checkHtmlAndManifest() {
 function checkServiceWorker() {
   const { version, assets, source } = readShellContract();
   assert(/^cbsg-v\d+$/.test(version), `sw.js: invalid VERSION ${version}`);
-  assert(assets.length === 32 && new Set(assets).size === assets.length,
-    `sw.js: expected 32 unique shell assets, received ${assets.length}`);
+  assert(assets.length === 33 && new Set(assets).size === assets.length,
+    `sw.js: expected 33 unique shell assets, received ${assets.length}`);
   for (const asset of assets) {
     const file = asset === './' ? 'index.html' : asset.replace(/^\.\//, '');
     assert(fs.existsSync(path.join(ROOT, file)), `sw.js: missing shell asset ${asset}`);
   }
   const required = [
-    './', 'index.html', 'style.css', 'app.js', 'router.js', 'manifest.webmanifest',
+    './', 'index.html', 'style.css', 'app.js', 'router.js', 'metrics.js', 'manifest.webmanifest',
     'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css',
     'data/pcn.lines.geojson', 'data/pcn.meta.json', 'data/cpn.lines.geojson', 'data/cpn.meta.json',
     'data/rail.lines.geojson', 'data/rail.meta.json', 'data/parks.polys.geojson', 'data/parks.meta.json',

@@ -23,6 +23,8 @@
 /release/health-privacy.json @JiaenLin
 /release/security-inventory.json @JiaenLin
 /worker/ @JiaenLin
+/metrics.js @JiaenLin
+/docs/data/METRICS.md @JiaenLin
 
 /index.html @JiaenLin
 /style.css @JiaenLin
