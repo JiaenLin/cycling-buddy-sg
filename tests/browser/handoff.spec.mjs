@@ -25,9 +25,14 @@ const GOATCOUNTER = `(function(){
   if(!gc.no_onload) gc.count();
 })();`;
 
+const CANCELLED_LOAD = /^(?:NetworkError when attempting to fetch resource\.|The operation was aborted\.|Failed to fetch|Load failed)\s*$/;
+
 async function serveBothOrigins(page, options = {}) {
-  const state = { accept: false, probe: 'ok', gate: null, probes: [], posts: [], gc: [], errors: [] };
-  page.on('pageerror', error => state.errors.push(error.message));
+  const state = { accept: false, probe: 'ok', gate: null, probes: [], posts: [], gc: [], errors: [], cancelled: [] };
+  // Leaving a page cancels its in-flight loads, and under Playwright, Firefox reports each cancelled fetch
+  // of the page being left (app.js startup fetches have no .catch) as a page error that no rider ever sees.
+  // Those, and only those, are kept apart; every other page error fails the test.
+  page.on('pageerror', error => (CANCELLED_LOAD.test(error.message) ? state.cancelled : state.errors).push(error.message));
   await page.addInitScript(({ bot }) => {
     // Playwright marks every page as automated; riders' browsers are not. (The crawler test keeps it.)
     if(!bot) Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false });
@@ -41,7 +46,8 @@ async function serveBothOrigins(page, options = {}) {
   await page.route(url => served(url), async route => {
     const url = new URL(route.request().url());
     const pathname = url.hostname === 'jiaenlin.github.io' ? url.pathname.replace(/^\/cycling-buddy-sg\//, '/') : url.pathname;
-    await route.fulfill({ response: await route.fetch({ url: `${LOCAL}${pathname}${url.search}` }) });
+    // A reload or redirect can cancel the request meanwhile; then there is nothing left to answer.
+    try { await route.fulfill({ response: await route.fetch({ url: `${LOCAL}${pathname}${url.search}` }) }); } catch {}
   });
   await page.route('https://tiles.openfreemap.org/styles/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(TEST_STYLE) }));
   await page.route('https://api-open.data.gov.sg/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(WEATHER) }));
@@ -65,6 +71,10 @@ async function serveBothOrigins(page, options = {}) {
   return state;
 }
 
+// A test-driven navigation away from a page whose app is still loading cancels those loads, and Firefox
+// reports each as a page error. Let the page settle first so state.errors holds only real errors (the
+// handoff's own exit marks its cancelled loads as handled; see leave() in handoff.js).
+const settle = page => page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
 const appReady = page => page.waitForFunction(() => { try { return Boolean(map.getLayer('closed-marker')) && mapLoaded; } catch { return false; } });
 // The sender's decision on the old address ('stay' or 'sheet'; 'go' navigates away instead).
 async function decision(page) {
@@ -72,7 +82,7 @@ async function decision(page) {
   return page.evaluate(() => window.CbsgHandoff.ready);
 }
 async function openOld(page, search = '') {
-  await page.goto(`${OLD}${search}`, { waitUntil: 'domcontentloaded' });
+  await settle(page); await page.goto(`${OLD}${search}`, { waitUntil: 'domcontentloaded' });
   await appReady(page);
 }
 async function arrivedOnNew(page) {
@@ -113,7 +123,7 @@ test.describe('domain move handoff', () => {
     const before = await storageOf(page, 'https://jiaenlin.github.io');
 
     state.accept = true;
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });
     await arrivedOnNew(page);
     const moved = await storageOf(page, 'https://cyclingbuddysg.com');
     expect(JSON.parse(moved['cbsg.saved'])).toEqual(JSON.parse(before['cbsg.saved']));
@@ -148,14 +158,14 @@ test.describe('domain move handoff', () => {
     // A repeat import (the old address forwards on every open) changes nothing but the migrated time.
     await page.evaluate(() => localStorage.setItem('theme', 'light'));   // the rider changed theme on the NEW site
     const settled = await storageOf(page, 'https://cyclingbuddysg.com');
-    await page.goto(OLD, { waitUntil: 'domcontentloaded' });
+    await settle(page); await page.goto(OLD, { waitUntil: 'domcontentloaded' });
     await arrivedOnNew(page);
     const again = await storageOf(page, 'https://cyclingbuddysg.com');
     expect({ ...again, 'cbsg.migrated': '' }).toEqual({ ...settled, 'cbsg.migrated': '' });
     expect(await page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('light');
     // A plain later visit to the new address imports nothing and counts an ordinary page view on the old path.
     state.gc.length = 0;
-    await page.goto(NEW, { waitUntil: 'domcontentloaded' });
+    await settle(page); await page.goto(NEW, { waitUntil: 'domcontentloaded' });
     await appReady(page);
     await expect.poll(() => state.gc).toContain('cyclingbuddysg.com /cycling-buddy-sg/ view');
     expect(state.errors).toEqual([]);
@@ -171,7 +181,7 @@ test.describe('domain move handoff', () => {
     });
     state.accept = true;
     state.probes.length = 0;
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });
     await appReady(page);
     expect(await decision(page)).toBe('stay');
     expect(state.probes).toEqual([]);                              // a ride in progress: not even asked
@@ -180,7 +190,7 @@ test.describe('domain move handoff', () => {
 
     await page.evaluate(() => stopRec());                           // Stop clears the ride…
     expect(page.url()).toBe(OLD);                                   // …and the summary is not yanked away
-    await page.reload({ waitUntil: 'domcontentloaded' });           // the next open moves
+    await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });           // the next open moves
     await arrivedOnNew(page);
     expect(await page.evaluate(() => lsGet('cbsg.saved').map(p => p.name))).toEqual(['Gardens by the Bay']);
     expect(state.errors).toEqual([]);
@@ -194,7 +204,7 @@ test.describe('domain move handoff', () => {
     for (const [probe, accept] of [['ok', false], ['503', true], ['abort', true], ['hang', true]]) {
       Object.assign(state, { probe, accept });
       state.probes.length = 0;
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });
       expect(await decision(page), `${probe} accept:${accept}`).toBe('stay');
       expect(state.probes.length).toBe(1);
       expect(page.url()).toBe(OLD);
@@ -204,7 +214,7 @@ test.describe('domain move handoff', () => {
     Object.assign(state, { probe: 'ok', accept: true });
     state.probes.length = 0;
     await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => false }));
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });
     expect(await decision(page)).toBe('stay');
     expect(state.probes).toEqual([]);
     expect(page.url()).toBe(OLD);
@@ -225,7 +235,7 @@ test.describe('domain move handoff', () => {
     await openOld(page);
     await seedOldRider(page);
     state.accept = true;
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });
     await appReady(page);
     expect(await decision(page)).toBe('sheet');
     const sheet = page.locator('#movedSheet');
@@ -240,7 +250,7 @@ test.describe('domain move handoff', () => {
     await expect(sheet).not.toHaveClass(/\bopen\b/);
     expect(page.url()).toBe(OLD);
 
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });
     await appReady(page);
     expect(await decision(page)).toBe('sheet');
     await page.click('#movedOpen');
@@ -264,7 +274,7 @@ test.describe('domain move handoff', () => {
     await openOld(page);
     await seedOldRider(page);
     state.accept = true;
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });
     await appReady(page);
     expect(await decision(page)).toBe('sheet');
     await page.click('#movedCopy');
@@ -272,7 +282,7 @@ test.describe('domain move handoff', () => {
     const link = await page.evaluate(() => localStorage.getItem('__clipboard'));
     expect(page.url()).toBe(OLD);
 
-    await page.goto(NEW, { waitUntil: 'domcontentloaded' });         // the new installed app: empty storage
+    await settle(page); await page.goto(NEW, { waitUntil: 'domcontentloaded' });         // the new installed app: empty storage
     await appReady(page);
     expect(await page.evaluate(() => lsGet('cbsg.saved'))).toEqual([]);
     // Before go-live (accept:false) About offers nothing…
@@ -304,7 +314,7 @@ test.describe('domain move handoff', () => {
     let answer;
     Object.assign(state, { accept: true, gate: new Promise(resolve => { answer = resolve; }) });
     const probing = page.waitForRequest(`${NEW}handoff.json`);
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle(page); await page.reload({ waitUntil: 'domcontentloaded' });
     await probing;                                                   // the probe is in flight (3 s budget)…
     await page.keyboard.press('Shift');                              // …and the rider starts using the page
     answer();
@@ -313,7 +323,7 @@ test.describe('domain move handoff', () => {
 
     // ?handoff=force: accept:false is ignored (reachability is still required)
     Object.assign(state, { accept: false, gate: null });
-    await page.goto(`${OLD}?handoff=force`, { waitUntil: 'domcontentloaded' });
+    await settle(page); await page.goto(`${OLD}?handoff=force`, { waitUntil: 'domcontentloaded' });
     await arrivedOnNew(page);
 
     // the go-live trigger for installed apps: five taps on "version" in About

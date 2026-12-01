@@ -168,12 +168,6 @@ async function leave(auto, explicit){
   const fragment = encode(collect(read));             // read again: places may have changed meanwhile
   if(!fragment) return 'stay';
   ping('handoff-out');
-  // Leaving cancels the app's in-flight loads (map data, weather): their rejections are expected now, not
-  // errors, so they are not reported from the page being left. Nothing else is silenced.
-  addEventListener('unhandledrejection', e => {
-    const r = e.reason || {};
-    if(r.name === 'AbortError' || (r.name === 'TypeError' && /fetch|network|load failed/i.test(r.message))) e.preventDefault();
-  });
   if(auto) location.replace(NEW_URL + '#' + fragment);   // no window.stop(): it would fail the app's in-flight loads first
   else location.assign(NEW_URL + '#' + fragment);
   return 'go';
