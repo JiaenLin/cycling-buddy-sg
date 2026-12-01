@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { ROOT, readShellContract, runVerification } from './verify.mjs';
+import { ROOT, readShellContract, releaseAssetFiles, runVerification } from './verify.mjs';
 
 const args = process.argv.slice(2);
 const valueAfter = flag => {
@@ -22,6 +22,24 @@ const required = (flag, fallback = null) => {
   if (!value) throw new Error(`Missing required ${flag}`);
   return value;
 };
+const hashCommitAssets = (commit, files) => Object.fromEntries(files.map(file => {
+  const blob = gitBlob(commit, file);
+  return [file, { bytes: blob.length, sha256: createHash('sha256').update(blob).digest('hex') }];
+}));
+
+// The release-manifest asset hashes of an exact commit, read entirely from git (that commit's
+// sw.js, release/deployment-assets.json and asset blobs), never from the working tree. Production
+// health uses this on the production-branch commit, so its expectations follow every promotion.
+export function releaseAssetsAtCommit(commit) {
+  const resolved = git(['rev-parse', '--verify', `${commit}^{commit}`]);
+  const shell = readShellContract(gitBlob(resolved, 'sw.js').toString('utf8'));
+  const deployment = JSON.parse(gitBlob(resolved, 'release/deployment-assets.json').toString('utf8'));
+  return {
+    id: shell.version,
+    commit: resolved,
+    assets: hashCommitAssets(resolved, releaseAssetFiles(shell, deployment))
+  };
+}
 
 export function generateManifest(options = {}) {
   const shell = readShellContract();
@@ -36,11 +54,7 @@ export function generateManifest(options = {}) {
   git(['cat-file', '-e', `${candidateCommit}^{commit}`]);
   git(['cat-file', '-e', `${rollbackCommit}^{commit}`]);
 
-  const assetFiles = [...new Set([
-    'sw.js',
-    ...shell.assets.filter(asset => asset !== './').map(asset => asset.replace(/^\.\//, '')),
-    ...deploymentContract.supplementalRuntimeAssets
-  ])].sort();
+  const assetFiles = releaseAssetFiles(shell, deploymentContract);
   const diff = spawnSync('git', [
     '-c', `safe.directory=${ROOT.replaceAll('\\', '/')}`, '-C', ROOT,
     'diff', '--quiet', candidateCommit, '--', ...assetFiles
@@ -49,10 +63,7 @@ export function generateManifest(options = {}) {
 
   const verification = runVerification();
   if (!verification.ok) throw new Error('Deterministic verification failed; baseline not generated');
-  const assets = Object.fromEntries(assetFiles.map(file => {
-    const blob = gitBlob(candidateCommit, file);
-    return [file, { bytes: blob.length, sha256: createHash('sha256').update(blob).digest('hex') }];
-  }));
+  const assets = hashCommitAssets(candidateCommit, assetFiles);
   const featureCount = file => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', file), 'utf8')).features.length;
   const metadata = file => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', file), 'utf8'));
   const pcn = metadata('pcn.meta.json');

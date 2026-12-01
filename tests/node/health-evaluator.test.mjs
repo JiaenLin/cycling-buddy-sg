@@ -26,6 +26,19 @@ test('missing release asset raises the expected critical freeze signal', () => {
   assert.ok(result.reasons.includes('ASSET_MISSING'));
 });
 
+test('a changed but present asset is a hash mismatch, not a missing asset', () => {
+  const result = evaluateHealth(simulatedReport('hash-mismatch'));
+  assert.equal(result.status, 'critical');
+  assert.equal(result.releaseFreeze, true);
+  assert.deepEqual(result.reasons, ['ASSET_HASH_MISMATCH']);
+});
+
+test('fewer available assets than the derived manifest expects is still missing', () => {
+  const report = simulatedReport('healthy');
+  Object.assign(report.checks.requiredAssets, { ok: false, expected: report.checks.requiredAssets.available + 5 });
+  assert.deepEqual(evaluateHealth(report).reasons, ['ASSET_MISSING']);
+});
+
 test('service-worker update loop raises the expected critical freeze signal', () => {
   const result = evaluateHealth(simulatedReport('update-loop'));
   assert.equal(result.status, 'critical');
