@@ -307,7 +307,9 @@ function checkDatasets() {
     assert(grade === null || (park === 'ketam' && ['blue', 'black', 'double-black'].includes(grade)),
       `mtb.lines.geojson feature ${index}: grade must be null or a Ketam IMBA grade`);
   });
-  assert(/nparks\.gov\.sg/.test(mtbMeta.designationUrl || ''), 'mtb.meta.json: NParks designation link missing');
+  const designationUrl = (() => { try { return new URL(mtbMeta.designationUrl); } catch { return null; } })();
+  assert(designationUrl && designationUrl.protocol === 'https:' && ['www.nparks.gov.sg', 'nparks.gov.sg'].includes(designationUrl.hostname),
+    'mtb.meta.json: designationUrl must be an https link on nparks.gov.sg');
   closeTo(Object.values(mtbMeta.areas || {}).reduce((sum, km) => sum + km, 0), mtbMeta.total_km, 0.11, 'MTB km by area');
   assert(mtbRoutes + mtbTrails >= 1 && mtbRoutes === mtbMeta.route_count && mtbTrails === mtbMeta.trail_count,
     `mtb.meta.json: route/trail counts disagree (${mtbRoutes}/${mtbTrails} vs ${mtbMeta.route_count}/${mtbMeta.trail_count})`);
