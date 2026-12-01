@@ -128,14 +128,27 @@ function validateBounds(metaBounds, actual, label) {
   for (let i = 0; i < 4; i += 1) closeTo(actual[i], flat[i], 0.00002, `${label} bounds[${i}]`);
 }
 
-export function readShellContract() {
-  const source = read('sw.js');
+export function readShellContract(source = read('sw.js')) {
   const version = source.match(/const VERSION\s*=\s*['"]([^'"]+)['"]/m)?.[1];
   const body = source.match(/const SHELL_ASSETS\s*=\s*\[([\s\S]*?)\];/m)?.[1];
   assert(version, 'sw.js: VERSION was not found');
   assert(body, 'sw.js: SHELL_ASSETS was not found');
   const assets = [...body.matchAll(/['"]([^'"]+)['"]/g)].map(match => match[1]);
   return { version, assets, source };
+}
+
+// The one definition of what a release ships: the service-worker shell plus the supplemental
+// runtime assets. The release manifest, deployment verification and production health check all
+// derive their asset list from this, so they cannot drift apart between releases.
+export function releaseAssetFiles(
+  shell = readShellContract(),
+  deployment = readJson('release/deployment-assets.json')
+) {
+  return [...new Set([
+    'sw.js',
+    ...shell.assets.filter(asset => asset !== './').map(asset => asset.replace(/^\.\//, '')),
+    ...deployment.supplementalRuntimeAssets
+  ])].sort();
 }
 
 function deployAssetFiles() {
@@ -495,7 +508,6 @@ function checkReleaseTooling() {
 
 function checkMaturityContracts() {
   const reliability = readJson('release/reliability-objectives.json');
-  const referenceBaseline = readJson(`release/baselines/${reliability.referenceRelease}.json`);
   const privacy = readJson('release/health-privacy.json');
   const performance = readJson('release/performance-budgets.json');
   const ownership = readJson('release/ownership.json');
@@ -506,11 +518,13 @@ function checkMaturityContracts() {
   const deployment = readJson('release/deployment-assets.json');
   assert(reliability.observationWindowDays === 28 && reliability.syntheticCadenceHours <= 6,
     'reliability objectives must use a 28-day window and at least six-hour cadence');
-  assert(referenceBaseline.release?.id === reliability.referenceRelease
-    && referenceBaseline.release?.serviceWorkerVersion === reliability.referenceRelease,
-  'configured reliability release must resolve to its matching approved baseline');
-  assert(reliability.objectives.requiredAssets.minimumAvailable === Object.keys(referenceBaseline.assets || {}).length,
-    'required-asset floor must match the configured release baseline');
+  assert(reliability.expectedAssets?.source === 'production-branch' && !('referenceRelease' in reliability)
+    && /^[\w./-]+$/.test(channels.channels.production?.branch || ''),
+  'production health must derive expected assets from the production-branch release manifest, not a pinned release');
+  const releaseAssetCount = releaseAssetFiles().length;
+  const assetFloor = reliability.objectives.requiredAssets.minimumAvailable;
+  assert(Number.isInteger(assetFloor) && assetFloor > 0 && assetFloor <= releaseAssetCount,
+    `required-asset floor ${assetFloor} must be a positive integer no greater than this release's ${releaseAssetCount} manifest assets`);
   assert(reliability.alertPolicy.releaseFreeze.criticalFailureCount === 1,
     'one critical reliability failure must freeze release');
   assert(Array.isArray(privacy.forbiddenFields)

@@ -58,8 +58,18 @@
   },
   "closures": {
     "policy": "A closure with an ISO end date that has passed is a release-blocking staleness signal. A closure with an open-ended end date (for example ~2028) must be re-verified against the official source at least every reviewIntervalDays; bump lastReviewedOn when you re-confirm it.",
-    "lastReviewedOn": "2026-07-18",
-    "reviewIntervalDays": 120
+    "lastReviewedOn": "2026-12-01",
+    "reviewIntervalDays": 120,
+    "lastReview": {
+      "closure": "Gardens by the Bay — Bay South",
+      "outcome": "still in effect",
+      "source": "https://www.gardensbythebay.com.sg/en/plan-your-visit.html",
+      "evidence": "Official Gardens by the Bay visitor advisories, read 2026-12-01 next to notices dated 1–6 Dec 2026: 'Bay South–Bay East Bridge Construction from 4 May 2026 — there will be no access for cyclists along the Waterfront Promenade from 4 May 2026. During the construction of the bridge, cyclists heading towards Marina Barrage are advised to take an alternative route around the perimeter of Bay South Garden.' No end date or reopening is published.",
+      "diversionMaps": [
+        "https://www.gardensbythebay.com.sg/content/dam/gbb-2021/image/plan-your-visit/visiting-guidelines/Route%20diversion%20map%20of%20Bay%20South.jpg",
+        "https://www.gardensbythebay.com.sg/content/dam/gbb-2021/image/about-us/media-room/2026/wetlands-by-the-bay/Diversion-map.pdf"
+      ]
+    }
   },
   "graph": {
     "output": "data/graph.json",
