@@ -104,7 +104,7 @@ domain adds its own apex/wildcard records).
 - **Old repository `JiaenLin/cycling-buddy-sg`:** nothing changes. Pages stays "Deploy from a branch:
   `production`", Custom domain stays **empty**. `pages.yml` is guarded and does nothing here.
 - **New repository `JiaenLin/cyclingbuddysg-web`:** create it public and empty. Settings → Pages →
-  Build and deployment → Source: **GitHub Actions**. (Push and the custom domain follow in the order below.)
+  Build and deployment → Source: **GitHub Actions**; custom domain in step 2 below.
 - **Preview repository `JiaenLin/cycling-buddy-sg-preview`:** Settings → Pages → Source: **GitHub
   Actions** (instead of branch publishing).
 - In both Actions repositories the workflow deploys to the `github-pages` environment; its default
@@ -113,27 +113,36 @@ domain adds its own apex/wildcard records).
 
 ## Order of operations
 
-1. **Merge v56** into `main` of the development repository through the protected PR flow; note the
+Steps 1–2 need no code and can be done days ahead. Do steps 3–6 in one sitting: once v56 is on `main`,
+the scheduled health check (`release/channels.json` on `main`) expects `cyclingbuddysg-web` `main` to
+exist and https://cyclingbuddysg.com/ to serve it, and reports a failure until step 5 is done. Run the
+"Production health and governance" workflow by hand after step 6.
+
+1. **DNS** (section above), including the GitHub verification TXT. Wait until `dig` shows the records.
+2. **Repositories and certificates, before any code:** create `JiaenLin/cyclingbuddysg-web` (public,
+   empty). In it and in `JiaenLin/cycling-buddy-sg-preview`: Settings → Pages → Source **GitHub
+   Actions**, then Custom domain `cyclingbuddysg.com` / `preview.cyclingbuddysg.com`; wait for the DNS
+   check and the certificate; tick **Enforce HTTPS**. The new apex serves a 404 until step 5 — nothing
+   points at it yet. The old preview path starts redirecting to the preview host (preview testers
+   reinstall; their `preview:` data on the old origin is not moved).
+3. **Merge v56** into `main` of the development repository through the protected PR flow; note the
    candidate SHA. Generate the baseline:
    `npm run release:manifest -- --tier 3 --justification "domain move, handoff off" --rollback <v50 SHA> --preview-url https://preview.cyclingbuddysg.com/`.
-2. **DNS** (section above), including the GitHub verification TXT. Wait until `dig` shows the records.
-3. **Preview:** switch its Pages source to GitHub Actions, push the SHA
-   (`git push https://github.com/JiaenLin/cycling-buddy-sg-preview.git <SHA>:refs/heads/main`), watch the
-   "Publish GitHub Pages" run, then set Custom domain `preview.cyclingbuddysg.com`, wait for the DNS
-   check and certificate, tick **Enforce HTTPS**. The old preview path now redirects there (preview
-   testers reinstall; their `preview:` data on the old origin is not moved).
-   Verify: `npm run release:verify-deployment -- release/baselines/cbsg-v56.json --url https://preview.cyclingbuddysg.com/`.
-4. **New production:** create `cyclingbuddysg-web`, set its Pages source to GitHub Actions, push the
-   same SHA to its `main`, watch the publish run, set Custom domain `cyclingbuddysg.com`, wait for the
-   certificate, tick **Enforce HTTPS**.
-5. **Check the new domain serves** before anything points at it:
+4. **Preview:** `git push https://github.com/JiaenLin/cycling-buddy-sg-preview.git <SHA>:refs/heads/main`;
+   watch its "Publish GitHub Pages" run; then
+   `npm run release:verify-deployment -- release/baselines/cbsg-v56.json --url https://preview.cyclingbuddysg.com/`
+   and a quick phone check.
+5. **New production:** push the same SHA to `cyclingbuddysg-web` `main`; watch the publish run. Check
+   it serves before anything points at it:
    `npm run release:verify-deployment -- release/baselines/cbsg-v56.json --url https://cyclingbuddysg.com/`
-   (all assets match), `curl -sI https://cyclingbuddysg.com/` → `200`, `curl -s https://cyclingbuddysg.com/handoff.json`
-   → `{"accept":false}`, `curl -sI https://www.cyclingbuddysg.com/` → `301` to the apex.
+   (all assets match), `curl -sI https://cyclingbuddysg.com/` → `200`,
+   `curl -s https://cyclingbuddysg.com/handoff.json` → `{"accept":false}`,
+   `curl -sI https://www.cyclingbuddysg.com/` → `301` to the apex.
 6. **Legacy production:** only now fast-forward the old repository's `production` branch to the same
-   SHA. Then `curl -sI https://jiaenlin.github.io/cycling-buddy-sg/` must be `200` (never 301), and
+   SHA (this is what puts the cross-domain canonical on the old address). Then
+   `curl -sI https://jiaenlin.github.io/cycling-buddy-sg/` must be `200` (never 301), and
    `npm run release:verify-deployment -- release/baselines/cbsg-v56.json` verifies both production
-   surfaces. `npm run health:production` now checks both surfaces too.
+   surfaces; `npm run health:production` checks both too.
 7. **Search Console and listings** (below).
 8. **Go-live phone test** (below), with the switch still off.
 9. **Flip the switch** (below). Watch GoatCounter `handoff-out` / `handoff-in` for a day.
