@@ -733,19 +733,18 @@ test('adds the OSM rideable gap-fill layer, matching and toggling with the cycli
   expect(errors).toEqual([]);
 });
 
-test('adds the mountain-bike layer: named routes and graded singletrack, its own legend toggle, tappable', async ({ page }) => {
+test('adds the mountain-bike layer: NParks-designated trails only, off by default, its own legend toggle, tappable', async ({ page }) => {
   const errors = await openArtifact(page);
   await expect.poll(() => page.evaluate(() => ['mtb-casing', 'mtb-route', 'mtb-trail'].every(id => Boolean(map.getLayer(id))))).toBe(true);
-  // the shipped layer carries the 4 named route=mtb relations plus graded singletrack (Chestnut + Ketam)
+  // the shipped layer is Chestnut Nature Park + Ketam Mountain Bike Park only; nothing at Gangsa or Dairy Farm
   const data = await page.evaluate(async () => (await (await fetch('data/mtb.lines.geojson')).json()).features
-    .map(f => ({ kind: f.properties.kind, name: f.properties.name, grade: f.properties.grade })));
-  expect(data.filter(f => f.kind === 'route').length).toBe(4);
-  expect(data.filter(f => f.kind === 'trail').length).toBeGreaterThanOrEqual(20);
-  expect(data.some(f => f.name === 'Gangsa Loop')).toBe(true);
-  expect(data.filter(f => f.kind === 'trail').every(f => Number.isInteger(f.grade) && f.grade >= 0 && f.grade <= 4)).toBe(true);
-  // the layer reaches Pulau Ubin / Ketam Bike Park in the east, not just the northern reserves
-  expect(await page.evaluate(() => MTB_META.bounds[2])).toBeGreaterThan(103.9);
-  // both line layers wear the MTB accent, distinct from the cycling-path grey
+    .map(f => ({ kind: f.properties.kind, name: f.properties.name, park: f.properties.park, grade: f.properties.grade })));
+  expect(data.length).toBeGreaterThanOrEqual(20);
+  expect(data.every(f => f.park === 'chestnut' || f.park === 'ketam')).toBe(true);
+  expect(data.some(f => /gangsa|dairy farm/i.test(f.name || ''))).toBe(false);
+  expect(data.filter(f => f.grade !== null).every(f => f.park === 'ketam' && ['blue', 'black', 'double-black'].includes(f.grade))).toBe(true);
+  expect(await page.evaluate(() => MTB_META.bounds[2])).toBeGreaterThan(103.9);   // reaches Ketam on Pulau Ubin
+  // the line layers wear the MTB accent, distinct from the cycling-path grey
   const [routeCol, mtbVar, cpnCol] = await page.evaluate(() => [
     map.getPaintProperty('mtb-route', 'line-color'),
     getComputedStyle(document.documentElement).getPropertyValue('--mtb').trim(),
@@ -753,30 +752,45 @@ test('adds the mountain-bike layer: named routes and graded singletrack, its own
   ]);
   expect(routeCol).toBe(mtbVar);
   expect(routeCol).not.toBe(cpnCol);
-  // visible by default and controlled by its own legend row
-  expect(await page.evaluate(() => map.getLayoutProperty('mtb-route', 'visibility') ?? 'visible')).not.toBe('none');
+  // OFF by default: hidden on the map, unpressed in Layers, until the rider turns it on
+  for (const id of ['mtb-casing', 'mtb-route', 'mtb-trail']) expect(await page.evaluate(i => map.getLayoutProperty(i, 'visibility'), id)).toBe('none');
   if (await page.locator('#legend').evaluate(el => el.classList.contains('collapsed'))) await page.locator('#lgHead').click();
   const mtbToggle = page.getByRole('button', { name: 'Toggle mountain bike trails' });
   await expect(mtbToggle).toBeVisible();
-  await mtbToggle.click();
   await expect(mtbToggle).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-route', 'visibility'))).toBe('none');
+  await expect(page.locator('.lrow-mtb')).toHaveClass(/\boff\b/);
+  await expect(page.locator('.lrow-mtb .name')).toHaveText('NParks MTB trails');
+  // the Layers row says the trails are NParks-designated and links riders to NParks for closures
+  const rowLink = page.locator('.lrow-mtb a.lrow-note');
+  await expect(rowLink).toContainText('Designated · check closures');
+  await expect(rowLink).toHaveAttribute('href', 'https://www.nparks.gov.sg/visit/activities/mountain-biking');
+  await expect(rowLink).toHaveAttribute('target', '_blank');
+  await expect(rowLink).toHaveAttribute('rel', 'noopener');
+  expect((await rowLink.boundingBox()).height).toBeGreaterThanOrEqual(24);
+  await mtbToggle.click();
+  await expect(mtbToggle).toHaveAttribute('aria-pressed', 'true');
+  for (const id of ['mtb-casing', 'mtb-route', 'mtb-trail']) await expect.poll(() => page.evaluate(i => map.getLayoutProperty(i, 'visibility'), id)).toBe('visible');
+  await mtbToggle.click();
   await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-trail', 'visibility'))).toBe('none');
-  await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-casing', 'visibility'))).toBe('none');
   // its legend row sits in rank order (after cycling paths, before parks) and the About sheet gets the length
   expect(await page.evaluate(() => [...document.querySelectorAll('#lgBody .lrow[data-rank]')].map(r => r.className.replace('lrow lrow-', '').replace(' off', ''))))
     .toEqual(['rail', 'cpn', 'mtb', 'parks', 'racks', 'closures']);
-  expect(await page.locator('#sheetMtbKm').textContent()).toBe('34.6');
-  // tap popup: OSM names are escaped, a graded trail shows its difficulty, a named route its length
+  expect(await page.locator('#sheetMtbKm').textContent()).toBe(String(await page.evaluate(() => MTB_META.total_km.toFixed(1))));
+  // tap popup: OSM names escaped; Ketam shows its signed grade in NParks' words; Chestnut says no grade is
+  // published (never a guess); every popup links to NParks to check closures
   const popups = await page.evaluate(() => [
-    mtbPopupHtml({ properties: { kind: 'trail', name: '<img src=x onerror=alert(1)>', grade: 4, km: 0.41 } }),
-    mtbPopupHtml({ properties: { kind: 'trail', name: null, grade: 0, km: 1 } }),
-    mtbPopupHtml({ properties: { kind: 'route', name: 'Gangsa Loop', network: null, km: 5.03 } })
+    mtbPopupHtml({ properties: { kind: 'trail', name: '<img src=x onerror=alert(1)>', park: 'ketam', grade: 'double-black', km: 1.37 } }),
+    mtbPopupHtml({ properties: { kind: 'trail', name: 'Black Crawler', park: 'chestnut', grade: null, km: 0.82 } }),
+    mtbPopupHtml({ properties: { kind: 'trail', name: 'Blue Square Grade Trail', park: 'ketam', grade: 'blue', km: 0.5 } })
   ]);
   expect(popups[0]).not.toContain('<img');
-  expect(popups[0]).toContain('Singletrack · expert · double-black · 0.4 km');
-  expect(popups[1]).toContain('Off-road trail</b><span class="pk">Singletrack · very easy · 1.0 km');
-  expect(popups[2]).toContain('Gangsa Loop</b><span class="pk">Mountain-bike route · 5.0 km off-road');
+  expect(popups[0]).toContain('NParks-designated · Ketam Mountain Bike Park · 1.4 km');
+  expect(popups[0]).toContain('Double Black Diamond · for the pros');
+  expect(popups[1]).toContain('NParks-designated · Chestnut Nature Park · 820 m');
+  expect(popups[1]).toContain('Grade not published for this section (Chestnut: easy to extremely difficult)');
+  expect(popups[1]).not.toMatch(/Blue Square|Black Diamond/);
+  expect(popups[2]).toContain('Blue Square · for beginners');
+  for (const html of popups) expect(html).toContain('href="https://www.nparks.gov.sg/visit/activities/mountain-biking" target="_blank" rel="noopener">Check NParks for closures before riding');
   expect(errors).toEqual([]);
 });
 

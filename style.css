@@ -127,6 +127,8 @@ body{
 /* deliberately allowed to wrap: the panel is 188px on phones and truncating "6.7 km closed" or
    "19,329 spaces" loses the number that makes the row worth reading */
 .lrow .km{font-size:11px;color:var(--ink-dim);font-variant-numeric:tabular-nums;font-family:var(--mono);line-height:1.35}
+.lrow-mtb{flex-wrap:wrap}
+.lrow-note{flex-basis:100%;padding:6px 0 6px 36px;font-size:11px;font-weight:600;color:var(--accent-text);text-decoration:none}
 .lrow .zoom{opacity:.5;width:26px;height:26px;border-radius:7px;border:0;background:transparent;color:var(--ink-dim);cursor:pointer;display:grid;place-items:center;flex:0 0 auto}
 .lrow:hover .zoom{opacity:1}
 .lrow .zoom svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -384,7 +386,7 @@ body{
 .rt-via-del:hover{color:var(--rec);border-color:var(--rec)}
 .rt-addstop{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;gap:7px;margin-top:9px;min-height:38px;padding:8px 14px;border-radius:10px;border:1px dashed var(--line-strong);background:transparent;color:var(--accent-text);font-size:13px;font-weight:700;font-family:var(--ui);cursor:pointer}
 .rt-addstop[hidden]{display:none}
-.rt-addstop svg{width:16px;height:16px}
+.rt-addstop svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .rt-addstop:active{transform:scale(.97)}
 .rt-step-stop{background:color-mix(in srgb,var(--seg-low) 13%,transparent);border-radius:8px;margin:2px 0}
 .rt-step-stop .ic{color:var(--seg-low);background:color-mix(in srgb,var(--seg-low) 20%,transparent)}

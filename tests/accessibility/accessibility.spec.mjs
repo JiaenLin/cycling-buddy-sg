@@ -48,6 +48,18 @@ test('multi-stop planner rows meet WCAG 2.2 AA checks, with labelled, large-enou
   await expect(page.getByRole('img', { name: 'Stop 1 marker — drag to move' })).toHaveCount(1);
 });
 
+test('the Layers panel with the NParks MTB row and its closures link meets WCAG 2.2 AA checks in light and dark', async ({ page }) => {
+  await openArtifact(page);
+  if (await page.locator('#legend').evaluate(el => el.classList.contains('collapsed'))) await page.locator('#lgHead').click();
+  const link = page.getByRole('link', { name: /Designated · check closures/ });
+  await expect(link).toBeVisible();
+  await page.getByRole('button', { name: 'Toggle mountain bike trails' }).click();
+  await expectNoViolations(page, 'Layers panel, MTB on (light)');
+  await page.locator('#themeBtn').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expectNoViolations(page, 'Layers panel, MTB on (dark)');
+});
+
 test('modal focus is contained, closed dialogs are inert, and focus returns to the opener', async ({ page }) => {
   await openArtifact(page);
   const opener = page.getByRole('button', { name: 'About this map' });

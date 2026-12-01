@@ -26,7 +26,7 @@ let META=null, CPN_META=null, RAIL_META=null, PCN_FEATURES=[], mapLoaded=false, 
 let PARKS_META=null, RACKS_META=null, RACK_FEATURES=[], nearRack=null, CLOSURES_META=null, POI=[];
 let MTB_META=null;
 const hidden = new Set();
-let cpnVisible = true, railVisible = true, parksVisible = true, racksVisible = true, closuresVisible = true, mtbVisible = true;
+const VIS = {cpn:true, rail:true, parks:true, racks:true, closures:true, mtb:false};   // layer visibility (MTB starts off)
 let user=null, nearest=null, locActive=false, pendingStartLoc=false;
 // routing
 let routeMode=false, graphReady=false, graphLoading=null;
@@ -157,14 +157,14 @@ function showParkPopup(e, f){
   const html=`<b><i class="sw" style="background:var(--park)"></i>${esc(p.name)}</b><span class="pk">${esc(sub)}</span>`;
   pcnPopup(e,html);
 }
-// Mountain-bike line popup — a named route, or a difficulty-graded singletrack segment (OSM names
-// are escaped; grade 0–4 maps to the IMBA-style colours riders see on trail signs).
-const MTB_GRADE=['very easy','easy','intermediate','advanced','expert'], MTB_TAG=['','green','blue','black','double-black'];
+// MTB popup: NParks-designated trails only (build/build_mtb.mjs). Grades are Ketam's signed IMBA grades in
+// NParks' words; Chestnut publishes none per trail.
+const MTB_LINK=(cls,t)=>`<a class="${cls}" href="https://www.nparks.gov.sg/visit/activities/mountain-biking" target="_blank" rel="noopener">${t} ↗</a>`;
+const MTB_GRADE={blue:'Blue Square · for beginners', black:'Black Diamond · for middle-skilled cyclists', 'double-black':'Double Black Diamond · for the pros'};
 function mtbPopupHtml(f){
-  const p=f.properties, km=(Number(p.km)||0).toFixed(1), g=Math.max(0,Math.min(4,Number(p.grade)||0)), b='<b><i class="sw" style="background:var(--mtb)"></i>';
-  return p.kind==='route'
-    ? `${b}${esc(p.name||'Mountain-bike route')}</b><span class="pk">${p.network==='lcn'?'Off-road cycling route':'Mountain-bike route'} · ${km} km off-road</span>`
-    : `${b}${esc(p.name||'Off-road trail')}</b><span class="pk">Singletrack · ${MTB_GRADE[g]}${g?' · '+MTB_TAG[g]:''} · ${km} km</span>`;
+  const p=f.properties, k=p.park==='ketam';
+  return `<b><i class="sw" style="background:var(--mtb)"></i>${esc(p.name||'Mountain-bike trail')}</b><span class="pk">NParks-designated · ${k?'Ketam Mountain Bike Park':'Chestnut Nature Park'} · ${fmtDist((+p.km||0)*1000)}</span>`+
+    `<span class="pk">${MTB_GRADE[p.grade]||'Grade not published for this section'+(k?'':' (Chestnut: easy to extremely difficult)')}</span>${MTB_LINK('pk-link','Check NParks for closures before riding')}`;
 }
 
 function addLayers(){
@@ -175,7 +175,7 @@ function addLayers(){
   // loop line colours the only thing competing on hue.
   if(!map.getSource('parks')) map.addSource('parks',{type:'geojson',data:'data/parks.polys.geojson'});
   const parkCol = getVar('--park') || (dark?'#3FA96B':'#2E8B57');
-  const parkVis = parksVisible ? 'visible' : 'none';
+  const parkVis = VIS.parks ? 'visible' : 'none';
   if(!map.getLayer('parks-fill')) map.addLayer({id:'parks-fill',type:'fill',source:'parks',
     layout:{visibility:parkVis},
     paint:{'fill-color':parkCol,'fill-opacity':['match',['get','kind'],'reserve',dark?0.22:0.20, dark?0.14:0.13],'fill-antialias':true}});
@@ -195,7 +195,7 @@ function addLayers(){
   const wCase = ['interpolate',['linear'],['zoom'], 10,3.4, 13,5.2, 16,8];
   const wCpn  = ['interpolate',['linear'],['zoom'], 11,0.8, 14,1.8, 17,3.4];
   const wCpnC = ['interpolate',['linear'],['zoom'], 11,1.8, 14,3.0, 17,5.2];
-  const cpnVis = cpnVisible ? 'visible' : 'none';
+  const cpnVis = VIS.cpn ? 'visible' : 'none';
 
   // Secondary network: LTA cycling paths — drawn beneath the park connectors so the PCN stays dominant
   if(!map.getLayer('cpn-casing')) map.addLayer({id:'cpn-casing',type:'line',source:'cpn',
@@ -218,7 +218,7 @@ function addLayers(){
   const wMtb  = ['interpolate',['linear'],['zoom'], 11,1.2, 14,2.4, 17,4.2];
   const wMtbC = ['interpolate',['linear'],['zoom'], 11,2.6, 14,4.2, 17,6.6];
   const mtbLine = (id,cap,paint,kind) => { if(!map.getLayer(id)) map.addLayer({id,type:'line',source:'mtb',...(kind?{filter:['==',['get','kind'],kind]}:{}),
-    layout:{'line-join':'round','line-cap':cap,'visibility':mtbVisible?'visible':'none'}, paint}); };
+    layout:{'line-join':'round','line-cap':cap,'visibility':VIS.mtb?'visible':'none'}, paint}); };
   if(!map.getSource('mtb')) map.addSource('mtb',{type:'geojson',data:'data/mtb.lines.geojson'});
   mtbLine('mtb-casing','round',{'line-color':casing,'line-width':wMtbC,'line-opacity':0.7});
   mtbLine('mtb-trail','butt',{'line-color':mtbColor,'line-width':wMtb,'line-dasharray':[1.6,1.2],'line-opacity':0.95},'trail');
@@ -228,7 +228,7 @@ function addLayers(){
   const railColor = getVar('--rail') || (dark ? '#DDD2C0' : '#4A3226');
   const wRail  = ['interpolate',['linear'],['zoom'], 10,1.6, 13,2.8, 16,5.2];
   const wRailC = ['interpolate',['linear'],['zoom'], 10,3.4, 13,5.0, 16,7.6];
-  const railVis = railVisible ? 'visible' : 'none';
+  const railVis = VIS.rail ? 'visible' : 'none';
   if(!map.getSource('rail')) map.addSource('rail',{type:'geojson',data:'data/rail.lines.geojson'});
   if(!map.getLayer('rail-casing')) map.addLayer({id:'rail-casing',type:'line',source:'rail',
     layout:{'line-join':'round','line-cap':'round','visibility':railVis}, paint:{'line-color':casing,'line-width':wRailC,'line-opacity':0.9}});
@@ -249,7 +249,7 @@ function addLayers(){
   // official map. Real PCN geometry, clipped to the affected area (see build/build_closures.js).
   if(!map.getSource('closures')) map.addSource('closures',{type:'geojson',data:'data/closures.geojson'});
   const closedGlow = getVar('--closed') || (dark?'#F87171':'#DC2626');
-  const closuresVis = closuresVisible ? 'visible' : 'none';
+  const closuresVis = VIS.closures ? 'visible' : 'none';
   // A translucent red highlight over the affected pink stretch (drawn on top → the pink glows red).
   // Deliberately no line-blur / no extreme width: kept to normal line params like every other layer.
   if(!map.getLayer('risk-glow')) map.addLayer({id:'risk-glow',type:'line',source:'closures',filter:['==',['get','kind'],'risk'],
@@ -312,7 +312,7 @@ function addLayers(){
   if(!map.getSource('racks')) map.addSource('racks',{type:'geojson',data:'data/racks.points.geojson'});
   if(!map.getLayer('racks-pt')) map.addLayer({id:'racks-pt',type:'symbol',source:'racks',
     minzoom:13.5,
-    layout:{visibility: racksVisible?'visible':'none',
+    layout:{visibility: VIS.racks?'visible':'none',
       'icon-image':['case',['==',['get','sh'],1], rackIconId(true), rackIconId(false)],
       'icon-size':['interpolate',['linear'],['zoom'],13.5,0.42,16,0.62,18,0.72],
       'icon-allow-overlap':false,'icon-padding':1}});
@@ -320,7 +320,7 @@ function addLayers(){
   // Closure marker (🚳) — always visible (no min-zoom) so the diversion is spotted island-wide.
   closureEnsureIcon();
   if(!map.getLayer('closed-marker')) map.addLayer({id:'closed-marker',type:'symbol',source:'closures',filter:['==',['get','kind'],'marker'],
-    layout:{visibility: closuresVisible?'visible':'none',
+    layout:{visibility: VIS.closures?'visible':'none',
       'icon-image':'closed-ic',
       'icon-size':['interpolate',['linear'],['zoom'],10,0.4,14,0.65,17,0.8],
       'icon-allow-overlap':true,'icon-ignore-placement':true}});
@@ -512,7 +512,7 @@ function updateNearUI(){
 $('connRow') && $('connRow').addEventListener('click', ()=>{ if(nearest) map.easeTo({center:[nearest.lng,nearest.lat], zoom:Math.max(map.getZoom(),15.5), duration:600}); });
 // Where can I actually leave the bike? The natural sibling of "nearest park connector".
 function computeNearestRack(){
-  if(!user || !RACK_FEATURES.length || !racksVisible){ nearRack=null; return; }
+  if(!user || !RACK_FEATURES.length || !VIS.racks){ nearRack=null; return; }
   const mLat=110540, mLng=111320*Math.cos(user.lat*D2R);
   let best=Infinity, bf=null;
   for(const f of RACK_FEATURES){
@@ -982,20 +982,20 @@ const FRAME_PAD={padding:{top:80,bottom:180,left:40,right:40}};
 // Each layer's meta arrives on its own fetch, so rows sit by rank, not arrival: Rail Corridor ·
 // cycling paths · mountain-bike trails · parks · bike parking · diversions.
 const EXTRAS={
-  rail:{meta:()=>RAIL_META, on:()=>railVisible=!railVisible, label:'Rail Corridor', name:'Rail Corridor', c:'rail',
+  rail:{meta:()=>RAIL_META, label:'Rail Corridor', name:'Rail Corridor', c:'rail',
     // just the distance — the 6.7 km closure is carried by the dashed style, the tap popup and the
     // About sheet, and a second fact here wraps the 188px phone panel onto two lines
     val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetRailKm',m.total_km.toFixed(1)), ids:['rail-casing','rail-open','rail-closed']},
-  cpn:{meta:()=>CPN_META, on:()=>cpnVisible=!cpnVisible, label:'cycling paths', name:'Cycling paths', c:'cpn',
+  cpn:{meta:()=>CPN_META, label:'cycling paths', name:'Cycling paths', c:'cpn',
     val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetCpnKm',m.total_km.toFixed(1)), ids:['cpn-line','cpn-casing','rideable-line','rideable-casing']},
-  mtb:{meta:()=>MTB_META, on:()=>mtbVisible=!mtbVisible, label:'mountain bike trails', name:'Mountain-bike trails', c:'mtb',
+  mtb:{meta:()=>MTB_META, label:'mountain bike trails', name:'NParks MTB trails', c:'mtb', note:MTB_LINK('lrow-note','Designated · check closures'),
     val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetMtbKm',m.total_km.toFixed(1)), ids:['mtb-casing','mtb-trail','mtb-route']},
-  parks:{meta:()=>PARKS_META, on:()=>parksVisible=!parksVisible, label:'parks and nature reserves', frame:'parks', name:'Parks &amp; reserves', c:'park',
+  parks:{meta:()=>PARKS_META, label:'parks and nature reserves', frame:'parks', name:'Parks &amp; reserves', c:'park',
     val:m=>m.total_km2.toFixed(1)+' km²', sheet:m=>{ setText('sheetParks',m.count); setText('sheetParkKm2',m.total_km2.toFixed(1)); }, ids:['parks-fill','parks-line']},
-  racks:{meta:()=>RACKS_META, on:()=>racksVisible=!racksVisible, label:'bike parking', name:'Bike parking',
+  racks:{meta:()=>RACKS_META, label:'bike parking', name:'Bike parking',
     val:m=>m.spaces.toLocaleString()+' spaces', sheet:m=>{ setText('sheetRacks',m.count); setText('sheetSpaces',m.spaces.toLocaleString()); }, ids:['racks-pt'],
     after:()=>{ computeNearestRack(); updateRackUI(); }},
-  closures:{meta:()=>CLOSURES_META, on:()=>closuresVisible=!closuresVisible, label:'cycling diversions', name:'Diversions', c:'closed',
+  closures:{meta:()=>CLOSURES_META, label:'cycling diversions', name:'Diversions', c:'closed',
     val:()=>'Bay South', sheet:m=>setText('sheetClosure',(m.active&&m.active[0])?m.active[0].name:''), ids:['closed-marker','risk-glow'],
     go:m=>{ if(m.marker) map.easeTo({center:m.marker, zoom:15.2, duration:650}); }}
 };
@@ -1004,14 +1004,14 @@ function appendExtraRow(key){
   const body=$('lgBody'); if(!body.children.length) return;   // loops not built yet — called again from buildLegend
   if(body.querySelector('.lrow-'+key)) return;                // already added
   ensureExtrasSep(); x.sheet(m);
-  const fr='aria-label="Frame '+(x.frame||x.label)+'"', row=document.createElement('div'); row.className='lrow lrow-'+key;
+  const fr='aria-label="Frame '+(x.frame||x.label)+'"', row=document.createElement('div'); row.className='lrow lrow-'+key+(VIS[key]?'':' off');
   row.innerHTML =
-    `<button class="sw" aria-pressed="true" aria-label="Toggle ${x.label}">${x.c?`<i style="background:var(--${x.c})"></i>`:'<i class="sw-rack">P</i>'}</button>`+
+    `<button class="sw" aria-pressed="${VIS[key]}" aria-label="Toggle ${x.label}">${x.c?`<i style="background:var(--${x.c})"></i>`:'<i class="sw-rack">P</i>'}</button>`+
     `<button class="meta" ${fr}><span class="name">${x.name}</span><span class="km">${x.val(m)}</span></button>`+
-    `<button class="zoom" ${fr}><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`;
+    `<button class="zoom" ${fr}><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`+(x.note||'');
   const sw=row.querySelector('.sw');
   sw.addEventListener('click', ()=>{
-    const on=x.on(); row.classList.toggle('off', !on); sw.setAttribute('aria-pressed', String(on));
+    const on=VIS[key]=!VIS[key]; row.classList.toggle('off', !on); sw.setAttribute('aria-pressed', String(on));
     x.ids.forEach(id=>{ if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',on?'visible':'none'); });
     if(x.after) x.after();
   });

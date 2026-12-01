@@ -73,8 +73,9 @@ test('every third-party service the runtime contacts is disclosed in both langua
   ];
   // In the code but never contacted in the background: XML/JSON-LD namespaces, and links that only
   // open when the rider taps them (covered by the page's "links to other websites" line). t.me is the
-  // About "Get updates on Telegram" link: a plain link, no Telegram script or widget.
-  const notContacted = new Set(['www.topografix.com', 'schema.org', 'github.com', 't.me']);
+  // About "Get updates on Telegram" link: a plain link, no Telegram script or widget. www.nparks.gov.sg
+  // is the mountain-biking page the MTB popup and Layers row link to (check closures): a plain link.
+  const notContacted = new Set(['www.topografix.com', 'schema.org', 'github.com', 't.me', 'www.nparks.gov.sg']);
   const files = ['app.js', 'router.js', 'feedback.js', 'sw.js', 'index.html', 'feedback.html', 'what-we-collect.html'];
   const hosts = new Set(files.flatMap(file => [...read(file).matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(match => match[1].toLowerCase())));
   for (const host of hosts) {
