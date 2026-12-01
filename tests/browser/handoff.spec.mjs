@@ -7,7 +7,9 @@ import { TEST_STYLE, WEATHER } from '../helpers/app-fixture.mjs';
 // app run on two separate origins with separate storage, exactly as riders will see them.
 const OLD = 'https://jiaenlin.github.io/cycling-buddy-sg/';
 const NEW = 'https://cyclingbuddysg.com/';
-const LOCAL = 'http://127.0.0.1:4173';
+// The checkout under test: this run's baseURL (playwright.config.mjs), so a run on another port never
+// fetches pages from a different tree that happens to be listening on the default port.
+const local = () => String(test.info().project.use.baseURL || 'http://127.0.0.1:4173').replace(/\/$/, '');
 const WORKER = 'https://cbsg-feedback.jiaenlin999.workers.dev';
 
 const served = url => (url.hostname === 'jiaenlin.github.io' && url.pathname.startsWith('/cycling-buddy-sg/'))
@@ -29,6 +31,7 @@ const CANCELLED_LOAD = /^(?:NetworkError when attempting to fetch resource\.|The
 
 async function serveBothOrigins(page, options = {}) {
   const state = { accept: false, probe: 'ok', gate: null, probes: [], posts: [], gc: [], errors: [], cancelled: [] };
+  const LOCAL = local();
   // Leaving a page cancels its in-flight loads, and under Playwright, Firefox reports each cancelled fetch
   // of the page being left (app.js startup fetches have no .catch) as a page error that no rider ever sees.
   // Those, and only those, are kept apart; every other page error fails the test.
@@ -353,6 +356,7 @@ test.describe('domain move handoff', () => {
       userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
     });
     try {
+      const LOCAL = local();
       const noJs = await crawler.newPage();
       await noJs.route(url => served(url), async route => {
         const url = new URL(route.request().url());
