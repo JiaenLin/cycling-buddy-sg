@@ -188,7 +188,8 @@ test('hostile or garbage fragments change nothing, never throw, and always leave
     t: 'dark;background:url(x)', d: 'x'.repeat(65), h: 'Name\u0000with control', v: ['<b>', 'fine-id'],
     a: { last: '2026-W49', first: '2026-W40', extra: 1 }, wx: { areas: [] }, rec: { track: [] }, 'cbsg.fbqueue': [1]
   };
-  const json = JSON.stringify(evil).replace('{', '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},');
+  // Prepend prototype-pollution keys inside the top-level object (JSON.stringify cannot emit "__proto__" itself).
+  const json = '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},' + JSON.stringify(evil).slice(1);
   const local = storage();
   arrive(`${NEW}#cbsg-handoff=v1.${b64(json)}`, local);
   assert.deepEqual([...local.data.keys()].sort(), ['cbsg.active', 'cbsg.migrated', 'cbsg.saved', 'cbsg.voted']);
@@ -355,11 +356,25 @@ test('the sender ships switched off, uses the same Worker as feedback.js, and is
   assert.deepEqual([...source.matchAll(/localStorage\.setItem\(storeKey\('([^']+)'\)/g)].map(m => m[1]), ['cbsg.fbqueue']);
 });
 
+// Drops every <script …>…</script …> element by scanning, not by one regex pass (a crawler's view of the page).
+function stripScripts(html) {
+  const lower = html.toLowerCase();
+  let out = '', i = 0;
+  for (let start; (start = lower.indexOf('<script', i)) !== -1;) {
+    out += html.slice(i, start);
+    const close = lower.indexOf('</script', start);
+    const end = close === -1 ? -1 : lower.indexOf('>', close);
+    i = end === -1 ? html.length : end + 1;
+  }
+  return out + html.slice(i);
+}
+
 test('both addresses stay crawlable: real HTML title, description and content without JavaScript', () => {
   // The same index.html is served at the old and the new address. Strip every script: what remains is what
   // a crawler that does not run JavaScript sees, and it must be a complete, indexable page.
   const html = read('index.html');
-  const noJs = html.replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  const noJs = stripScripts(html);
+  assert.ok(!/<script/i.test(noJs), 'every script element removed');
   assert.match(noJs, /<title>Cycling Buddy SG: Singapore Cycling Map &amp; PCN Route Planner<\/title>/);
   const description = noJs.match(/<meta name="description" content="([^"]+)">/)[1];
   assert.ok(description.length <= 160 && description.includes('CyclingBuddy'), description);
@@ -394,5 +409,6 @@ test('both addresses stay crawlable: real HTML title, description and content wi
   assert.match(read('robots.txt'), /^User-agent: \*\nAllow: \/\n\nSitemap: https:\/\/cyclingbuddysg\.com\/sitemap\.xml\n$/);
   const locs = [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
   assert.deepEqual(locs, ['https://cyclingbuddysg.com/', 'https://cyclingbuddysg.com/what-we-collect.html']);
-  for (const file of ['README.md', 'llms.txt']) assert.ok(read(file).includes('https://cyclingbuddysg.com/'), file);
+  const hostsLinked = text => [...text.matchAll(/https:\/\/[^\s)<>"'\]]+/g)].map(match => { try { return new URL(match[0]).host; } catch { return ''; } });
+  for (const file of ['README.md', 'llms.txt']) assert.ok(hostsLinked(read(file)).includes('cyclingbuddysg.com'), file);
 });

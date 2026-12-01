@@ -156,7 +156,7 @@ test.describe('domain move handoff', () => {
     expect(state.gc).toContain('jiaenlin.github.io /cycling-buddy-sg/ view');
     expect(state.gc).toContain('jiaenlin.github.io handoff-out event');
     expect(state.gc).toContain('cyclingbuddysg.com handoff-in event');
-    expect(state.gc.filter(hit => hit.startsWith('cyclingbuddysg.com') && hit.endsWith(' view'))).toEqual([]);
+    expect(state.gc.filter(hit => hit.split(' ')[0] === 'cyclingbuddysg.com' && hit.endsWith(' view'))).toEqual([]);
 
     // A repeat import (the old address forwards on every open) changes nothing but the migrated time.
     await page.evaluate(() => localStorage.setItem('theme', 'light'));   // the rider changed theme on the NEW site
