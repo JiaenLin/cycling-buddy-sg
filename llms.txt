@@ -14,6 +14,7 @@
 ## What it does
 - [Live app](https://jiaenlin.github.io/cycling-buddy-sg/): the map, routing, weather and ride recording
 - [Source code](https://github.com/JiaenLin/cycling-buddy-sg): source-available; the app is free to use, the code is all rights reserved
+- [What we collect](https://jiaenlin.github.io/cycling-buddy-sg/what-we-collect.html): plain-language privacy page (English and 简体中文) — no accounts, location stays on the phone, anonymous GoatCounter counts — plus the free-forever pledge for core riding features
 
 ## Common questions
 - What is Cycling Buddy SG? A free, offline cycling map for Singapore covering the Park Connector Network and the wider cycling network, built by Lin Jiaen.

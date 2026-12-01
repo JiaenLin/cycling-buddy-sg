@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+
+// Keeps the plain-language "What we collect" page (what-we-collect.html) true to the code. If the
+// app starts counting a new event, contacting a new host, or storing a new key on the phone, one of
+// these tests fails until the page (English AND 简体中文) says so and the change is reviewed here.
+
+const read = rel => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+const page = read('what-we-collect.html');
+const section = id => {
+  const match = page.match(new RegExp(`<article id="${id}"[\\s\\S]*?</article>`));
+  assert.ok(match, `what-we-collect.html: <article id="${id}"> missing`);
+  return match[0];
+};
+const english = section('en');
+const chinese = section('zh');
+
+test('every GoatCounter event the app sends is named in both languages', () => {
+  const sources = ['app.js', 'feedback.js', 'router.js'].map(read).join('\n');
+  const events = new Set([
+    ...[...sources.matchAll(/\bping\(\s*['"]([\w-]+)['"]/g)].map(match => match[1]),
+    ...[...sources.matchAll(/goatcounter\.count\(\s*\{\s*path\s*:\s*['"]([\w-]+)['"]/g)].map(match => match[1])
+  ]);
+  assert.ok(events.size >= 6, `expected the shipped events, found ${[...events].join(', ')}`);
+  for (const event of events) {
+    assert.ok(english.includes(`<code>${event}</code>`), `English section does not list event "${event}"`);
+    assert.ok(chinese.includes(`<code>${event}</code>`), `Chinese section does not list event "${event}"`);
+  }
+  // Announced on the page as coming soon (weekly-active / retention work, counted without a device ID).
+  for (const event of ['active-week', 'first-active', 'retained-w4']) {
+    assert.ok(english.includes(`<code>${event}</code>`) && chinese.includes(`<code>${event}</code>`),
+      `upcoming event "${event}" must stay listed in both languages`);
+  }
+});
+
+test('every third-party service the runtime contacts is disclosed in both languages', () => {
+  const disclosed = [
+    [/^tiles\.openfreemap\.org$/, 'OpenFreeMap'],
+    [/^api-open\.data\.gov\.sg$/, 'data.gov.sg'],
+    [/(^|\.)goatcounter\.com$/, 'GoatCounter'],
+    [/\.workers\.dev$/, 'Cloudflare'],
+    [/^jiaenlin\.github\.io$/, 'GitHub Pages']
+  ];
+  // In the code but never contacted in the background: XML/JSON-LD namespaces, and links that only
+  // open when the rider taps them (covered by the page's "links to other websites" line).
+  const notContacted = new Set(['www.topografix.com', 'schema.org', 'github.com']);
+  const files = ['app.js', 'router.js', 'feedback.js', 'sw.js', 'index.html', 'feedback.html', 'what-we-collect.html'];
+  const hosts = new Set(files.flatMap(file => [...read(file).matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(match => match[1].toLowerCase())));
+  for (const host of hosts) {
+    if (notContacted.has(host)) continue;
+    const entry = disclosed.find(([pattern]) => pattern.test(host));
+    assert.ok(entry, `new third-party host ${host}: disclose it on what-we-collect.html and map it in this test`);
+    assert.ok(english.includes(entry[1]) && chinese.includes(entry[1]), `${entry[1]} (${host}) is not named in both languages`);
+  }
+});
+
+test('every key the app keeps on the phone has been reviewed against the page', () => {
+  // key -> where the page discloses it ("What stays on your phone" unless noted).
+  const reviewed = {
+    'app.js': {
+      theme: 'light or dark theme choice', wx: 'last weather forecast', env: 'air readings',
+      rec: 'a ride while you record it', 'cbsg.recent': 'recent destinations', 'cbsg.saved': 'saved places'
+    },
+    'feedback.js': {
+      theme: 'light or dark theme choice', 'cbsg.device': 'the random vote code', 'cbsg.handle': 'the name to credit',
+      'cbsg.fbqueue': 'reports waiting to send', 'cbsg.voted': 'which reports you liked'
+    },
+    'what-we-collect.js': { theme: 'light or dark theme choice' }
+  };
+  for (const [file, keys] of Object.entries(reviewed)) {
+    const source = read(file);
+    const used = new Set([
+      ...[...source.matchAll(/localStorage\.(?:getItem|setItem|removeItem)\(\s*['"]([^'"]+)['"]/g)].map(match => match[1]),
+      ...[...source.matchAll(/\bls(?:Get|Set)\(\s*['"]([^'"]+)['"]/g)].map(match => match[1])
+    ]);
+    for (const key of used) {
+      assert.ok(key in keys, `${file} stores new on-device key "${key}": disclose it on what-we-collect.html and review it here`);
+      assert.ok(english.includes(keys[key]), `page no longer describes ${file} key "${key}" ("${keys[key]}")`);
+    }
+  }
+  assert.ok(!/indexedDB|document\.cookie/.test(['app.js', 'feedback.js', 'router.js'].map(read).join('\n')),
+    'new storage mechanism (IndexedDB/cookies): update what-we-collect.html, which says the app sets no cookies');
+});
+
+test('feedback storage on the page matches the Worker schema', () => {
+  const schema = read('worker/schema.sql');
+  const columns = schema.match(/CREATE TABLE IF NOT EXISTS feedback \(([\s\S]*?)\);/)[1]
+    .split('\n').map(line => line.trim().match(/^([a-z_]+)\s+[A-Z]/)?.[1]).filter(Boolean);
+  assert.deepEqual(columns, ['id', 'created_at', 'kind', 'geometry', 'note', 'rating', 'contributor', 'app_version', 'status'],
+    'feedback table changed: update the "If you send feedback" list on what-we-collect.html');
+  assert.ok(!/\bip\b|cf-connecting-ip|x-forwarded-for/i.test(read('worker/index.mjs') + schema),
+    'the Worker now reads an IP address: the page says the feedback database does not store it');
+});
+
+test('the page is registered, linked from About, and loads nothing third-party', () => {
+  const supplemental = JSON.parse(read('release/deployment-assets.json')).supplementalRuntimeAssets;
+  for (const file of ['what-we-collect.html', 'what-we-collect.css', 'what-we-collect.js']) {
+    assert.ok(supplemental.includes(file), `${file} must be a hashed, HTTP-verified deployment asset`);
+  }
+  const sw = read('sw.js');
+  assert.ok(sw.includes("endsWith('/what-we-collect.html') ? 'what-we-collect.html'"),
+    'sw.js must serve the page itself on navigation (not the map shell)');
+  const url = 'https://jiaenlin.github.io/cycling-buddy-sg/what-we-collect.html';
+  assert.ok(read('sitemap.xml').includes(`<loc>${url}</loc>`), 'sitemap.xml must list the page');
+  assert.ok(read('llms.txt').includes(url), 'llms.txt must link the page');
+  const about = read('index.html').match(/<div class="sheet" id="sheet"[\s\S]*?<div class="sheet" id="installSheet"/)[0];
+  assert.ok(about.includes('href="what-we-collect.html"') && about.includes('href="what-we-collect.html#pledge"'),
+    'About must link the page and the pledge');
+  for (const [, value] of page.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+    if (value.startsWith('https://jiaenlin.github.io/')) continue;     // canonical URL, not a fetch
+    assert.ok(!/^(?:https?:)?\/\//i.test(value), `what-we-collect.html loads a third-party resource: ${value}`);
+    assert.ok(fs.existsSync(new URL(`../../${value}`, import.meta.url)), `what-we-collect.html: missing asset ${value}`);
+  }
+  for (const file of ['what-we-collect.html', 'feedback.html']) {
+    assert.ok(!/<script\b[^>]*goatcounter|goatcounter\.count/i.test(read(file)), `${file} must not load GoatCounter (the page says it sends no counts)`);
+  }
+  assert.ok(page.includes('id="pledge"') && chinese.includes('id="zh-pledge"'), 'free-forever pledge missing');
+  assert.ok(/<article id="zh"[^>]*lang="zh-Hans"/.test(page), 'Chinese section must be marked lang="zh-Hans"');
+  assert.ok(!/@|mailto:/i.test(page), 'contact is the feedback page only; no email address on the page');
+});

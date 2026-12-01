@@ -810,3 +810,36 @@ test('community feed renders approved items as text (never HTML) and records a p
   expect(voteBody).toContain('device');
   expect(errors).toEqual([]);
 });
+
+test('About links to the What we collect page: pledge, Chinese section, back to the map, no third-party requests', async ({ page }) => {
+  const errors = await openArtifact(page);
+  await page.getByRole('button', { name: 'About this map' }).click();
+  await page.locator('#sheet').getByRole('link', { name: 'What we collect' }).click();
+  await expect(page).toHaveURL(/\/what-we-collect\.html$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What we collect');
+  await expect(page.locator('#pledge')).toContainText('no sign-in');
+  for (const event of ['route-planned', 'ride-saved', 'gpx-export', 'share', 'share-image', 'install']) {
+    await expect(page.locator('#en code', { hasText: new RegExp(`^${event}$`) })).toHaveCount(1);
+  }
+  await expect(page.locator('#zh')).toHaveAttribute('lang', 'zh-Hans');
+  await expect(page.locator('#zh h2')).toHaveText('我们收集什么');
+  await expect(page.locator('#zh-pledge')).toContainText('不用登录');
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  // The privacy page itself talks to nobody but the host serving the app (reload so the map's own
+  // requests from before the navigation can't be counted).
+  const requests = [];
+  page.on('request', request => requests.push(request.url()));
+  await page.reload({ waitUntil: 'load' });
+  expect(requests.length).toBeGreaterThan(0);
+  expect(requests.filter(url => new URL(url).origin !== new URL(page.url()).origin)).toEqual([]);
+  await page.getByRole('link', { name: 'Back to the map' }).first().click();
+  await expect(page).toHaveURL(/\/index\.html$/);
+  expect(errors).toEqual([]);
+});
+
+test('the What we collect page follows the theme saved in the map', async ({ page }) => {
+  await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch {} });
+  await page.goto('/what-we-collect.html', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(14, 22, 19)'); // dark --map
+});
