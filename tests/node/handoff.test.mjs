@@ -410,5 +410,5 @@ test('both addresses stay crawlable: real HTML title, description and content wi
   const locs = [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
   assert.deepEqual(locs, ['https://cyclingbuddysg.com/', 'https://cyclingbuddysg.com/what-we-collect.html']);
   const hostsLinked = text => [...text.matchAll(/https:\/\/[^\s)<>"'\]]+/g)].map(match => { try { return new URL(match[0]).host; } catch { return ''; } });
-  for (const file of ['README.md', 'llms.txt']) assert.ok(hostsLinked(read(file)).includes('cyclingbuddysg.com'), file);
+  for (const file of ['README.md', 'llms.txt']) assert.ok(hostsLinked(read(file)).some(host => host === 'cyclingbuddysg.com'), file);
 });
