@@ -26,7 +26,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testMatch: ['browser/regression.spec.mjs', 'browser/channel-storage.spec.mjs'],
+      testMatch: ['browser/regression.spec.mjs', 'browser/channel-storage.spec.mjs', 'browser/handoff.spec.mjs'],
       use: {
         ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 },
         launchOptions: executablePath ? { executablePath } : {}
@@ -34,12 +34,12 @@ export default defineConfig({
     },
     {
       name: 'mobile-chromium',
-      testMatch: ['browser/regression.spec.mjs', 'browser/channel-storage.spec.mjs'],
+      testMatch: ['browser/regression.spec.mjs', 'browser/channel-storage.spec.mjs', 'browser/handoff.spec.mjs'],
       use: { ...devices['Pixel 7'], launchOptions: executablePath ? { executablePath } : {} }
     },
     {
       name: 'desktop-firefox',
-      testMatch: ['browser/regression.spec.mjs', 'browser/channel-storage.spec.mjs'],
+      testMatch: ['browser/regression.spec.mjs', 'browser/channel-storage.spec.mjs', 'browser/handoff.spec.mjs'],
       use: {
         ...devices['Desktop Firefox'],
         viewport: { width: 1280, height: 800 },
@@ -51,7 +51,7 @@ export default defineConfig({
     },
     {
       name: 'mobile-webkit',
-      testMatch: ['browser/regression.spec.mjs', 'browser/channel-storage.spec.mjs'],
+      testMatch: ['browser/regression.spec.mjs', 'browser/channel-storage.spec.mjs', 'browser/handoff.spec.mjs'],
       use: { ...devices['iPhone 13'] }
     },
     {

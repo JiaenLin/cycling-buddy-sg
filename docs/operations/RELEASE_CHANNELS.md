@@ -13,6 +13,24 @@ preview) restarts the candidate after a new commit.
 The machine-readable channel contract is `release/channels.json`. Preview participation is opt-in
 by visiting its separate URL.
 
+## Addresses after the domain move (cbsg-v57)
+
+| Channel | Repository and branch | Address | Publishing |
+|---|---|---|---|
+| Production | `JiaenLin/cyclingbuddysg-web` `main` | https://cyclingbuddysg.com/ | GitHub Actions (`.github/workflows/pages.yml`), domain in Pages settings |
+| Production, legacy surface | `JiaenLin/cycling-buddy-sg` `production` | https://jiaenlin.github.io/cycling-buddy-sg/ | Branch publishing; **never** a custom domain |
+| Preview | `JiaenLin/cycling-buddy-sg-preview` `main` | https://preview.cyclingbuddysg.com/ | GitHub Actions, domain in Pages settings |
+
+Development stays in `JiaenLin/cycling-buddy-sg` (`main`). A candidate SHA goes to preview `main`,
+then unchanged to `cyclingbuddysg-web` `main` and, once https://cyclingbuddysg.com/ serves it, to
+the legacy `production` branch. The legacy address keeps serving the full app and hands riders'
+saved places to the new address (`handoff.js`) once `handoff.json` says so. There is no `CNAME`
+file in the tree: it would give the old repository a domain too, and GitHub would then redirect the
+old address and strand riders' storage. The runbook is [DOMAIN_MOVE.md](DOMAIN_MOVE.md).
+
+The new addresses are separate origins, so production and preview no longer share storage, caches or
+permissions there. The rules below still apply on the legacy `jiaenlin.github.io` origin.
+
 ## What preview shares with production
 
 Production (`/cycling-buddy-sg/`) and preview (`/cycling-buddy-sg-preview/`) are two GitHub Pages
@@ -28,10 +46,12 @@ path; the rest is origin-wide and is kept apart by naming convention:
 | localStorage | **Origin — shared** | Production keys are unprefixed and unchanged; every preview key is prefixed `preview:` |
 | Geolocation and other permissions | **Origin — shared** | Not separable: allowing location on preview also allows it on production, and vice versa |
 
-The channel signal everywhere is the path segment `/cycling-buddy-sg-preview/` (sw.js `CHANNEL`,
-the index.html manifest swap, `STORE_NS` in app.js, feedback.js and what-we-collect.js, and the
-`preview/` GoatCounter event prefix in metrics.js). Any other path, including a local server at `/`,
-behaves as production.
+The channel signal is the host `preview.cyclingbuddysg.com` or the path segment
+`/cycling-buddy-sg-preview/` (sw.js `CHANNEL`, the index.html manifest swap and GoatCounter page
+path, and the `preview/` GoatCounter event prefix in metrics.js). Storage keys follow the path only
+(`STORE_NS` in app.js, feedback.js, what-we-collect.js and handoff.js): on the new hosts the path is
+`/`, the origins are separate, and keys are unprefixed. Any other host and path, including a local
+server at `/`, behaves as production.
 
 This naming stops one channel's build from reading or clobbering the other's state by accident (for
 example, a preview build resuming a production ride or deleting production's saved places). It is
@@ -57,6 +77,7 @@ MapLibre stores nothing. On preview, each key below is stored as `preview:<key>`
 | `cbsg.handle` | feedback.js | Optional contributor name |
 | `cbsg.fbqueue` | feedback.js | Feedback queued while offline (at most 50) |
 | `cbsg.voted` | feedback.js | Feedback ids this device has voted for |
+| `cbsg.migrated` | index.html receiver | New address only: when a transfer from the old address was last imported (DOMAIN_MOVE.md) |
 | `skipgc` | vendored GoatCounter script | Owner's analytics self-exclusion flag; **shared** by both channels (vendored file is untouched) |
 
 The first time preview loads, it **copies** production's `cbsg.saved` into `preview:cbsg.saved`, so

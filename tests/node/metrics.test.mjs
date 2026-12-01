@@ -208,6 +208,12 @@ test('preview events are prefixed and keep separate state from production on the
   assert.equal(M.channelOf('/'), 'prod');
   assert.equal(M.channelOf(PREVIEW), 'preview');
   assert.equal(M.channelOf('/cycling-buddy-sg-preview/index.html'), 'preview');
+  // After the domain move the preview channel is also the preview.cyclingbuddysg.com HOST (path '/').
+  assert.equal(M.channelOf('/', 'preview.cyclingbuddysg.com'), 'preview');
+  assert.equal(M.channelOf('/index.html', 'preview.cyclingbuddysg.com'), 'preview');
+  assert.equal(M.channelOf('/', 'cyclingbuddysg.com'), 'prod');
+  assert.equal(M.channelOf('/cycling-buddy-sg/', 'jiaenlin.github.io'), 'prod');
+  assert.equal(M.channelOf('/', 'preview.cyclingbuddysg.com.evil.example'), 'prod');
   assert.equal(M.eventPath('route-planned', 'prod'), 'route-planned');
   assert.equal(M.eventPath('route-planned', 'preview'), 'preview/route-planned');
   // the same channel rule as the service worker and the preview manifest swap
@@ -221,6 +227,13 @@ test('preview events are prefixed and keep separate state from production on the
   assert.deepEqual(gc.calls.map(call => call.path), ['preview/active-week', 'preview/first-active', 'active-week', 'first-active']);
   assert.ok(gc.calls.every(call => call.title === call.path));
   assert.deepEqual([...storage.map.keys()].sort(), ['cbsg.active', 'preview:cbsg.active']);
+  // app.js passes the host along with the path, so preview.cyclingbuddysg.com events get the prefix too.
+  const app = read('app.js');
+  assert.ok(app.includes('CbsgMetrics.channelOf(location.pathname, location.hostname)'));
+  assert.ok(app.includes('pathname:location.pathname, host:location.hostname'));
+  const hosted = counter();
+  M.noteActive({ ...glue(memoryStorage(), hosted, NOW, { pathname: '/' }), host: 'preview.cyclingbuddysg.com' });
+  assert.deepEqual(hosted.calls.map(call => call.path), ['preview/active-week', 'preview/first-active']);
 });
 
 test('offline, missing or opted-out counter sends and stores nothing, so a later action that week retries', () => {
@@ -275,7 +288,12 @@ test('every event the app can send is enumerated in release/health-privacy.json,
     out.events.forEach(event => cohort.add(event));
     state = out.state;
   }
-  assert.deepEqual([...new Set([...pinged, ...cohort])].sort(), [...contract.events].sort());
+  // The domain move adds handoff-out (handoff.js, the old address) and handoff-in (index.html's receiver
+  // turns that load's page view into the event).
+  const handoff = [...read('handoff.js').matchAll(/\bping\('([^']+)'\)/g)].map(match => match[1]);
+  assert.deepEqual(handoff, ['handoff-out', 'handoff-out']);
+  assert.match(read('index.html'), /gc\.path=gc\.title=\(pv\?'preview\/':''\)\+'handoff-in'; gc\.event=true; gc\.referrer='';/);
+  assert.deepEqual([...new Set([...pinged, ...cohort, ...handoff, 'handoff-in'])].sort(), [...contract.events].sort());
   assert.equal(contract.previewChannelEventPrefix, M.eventPath('', 'preview'));
   assert.ok(app.includes("referrer:''"), 'app.js events send no referrer');
 });

@@ -12,7 +12,9 @@
     "llms.txt",
     "what-we-collect.html",
     "what-we-collect.css",
-    "what-we-collect.js"
+    "what-we-collect.js",
+    "handoff.js",
+    "handoff.json"
   ],
-  "reason": "These files are shipped or referenced by the application but are not part of the eager service-worker shell. They must still be hashed and HTTP-verified for every release. data/cpn.lines.geojson left the eager shell in cbsg-v56: the service worker warms it (with rideable) best-effort at install and caches it on first use; data/mtb.meta.json moved into the shell."
+  "reason": "These files are shipped or referenced by the application but are not part of the eager service-worker shell. They must still be hashed and HTTP-verified for every release. data/cpn.lines.geojson left the eager shell in cbsg-v56: the service worker warms it (with rideable) best-effort at install and caches it on first use; data/mtb.meta.json moved into the shell. handoff.js (the domain-move sender) and handoff.json (its kill switch) are loaded only online, so they stay out of the eager shell."
 }

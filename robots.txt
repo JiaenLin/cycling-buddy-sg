@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://jiaenlin.github.io/cycling-buddy-sg/sitemap.xml
+Sitemap: https://cyclingbuddysg.com/sitemap.xml

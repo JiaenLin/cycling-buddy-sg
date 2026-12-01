@@ -1,13 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://jiaenlin.github.io/cycling-buddy-sg/</loc>
-    <changefreq>monthly</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>https://jiaenlin.github.io/cycling-buddy-sg/what-we-collect.html</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.5</priority>
-  </url>
+  <url><loc>https://cyclingbuddysg.com/</loc><lastmod>2026-12-01</lastmod></url>
+  <url><loc>https://cyclingbuddysg.com/what-we-collect.html</loc><lastmod>2026-12-01</lastmod></url>
 </urlset>

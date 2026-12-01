@@ -1697,12 +1697,12 @@ function toast(msg){ toastEl.textContent=msg; toastEl.classList.add('show'); cle
 // ---------- analytics (GoatCounter events; no-ops offline or if blocked) ----------
 // Name only (no referrer); preview events get a "preview/" prefix (metrics.js) so they never mix
 // with production counts. The allowed names are listed in release/health-privacy.json.
-function ping(name){ try{ if(window.goatcounter && goatcounter.count){ const p=CbsgMetrics.eventPath(name, CbsgMetrics.channelOf(location.pathname)); goatcounter.count({path:p, title:p, event:true, referrer:''}); } }catch(e){} }
+function ping(name){ try{ if(window.goatcounter && goatcounter.count){ const p=CbsgMetrics.eventPath(name, CbsgMetrics.channelOf(location.pathname, location.hostname)); goatcounter.count({path:p, title:p, event:true, referrer:''}); } }catch(e){} }
 // Weekly-active / 4-week-retention counting — event names only, no ID (metrics.js, docs/data/METRICS.md).
 // The device keeps only {last, first} ISO weeks, keyed per channel by storeKey().
 function markActive(){ try{ CbsgMetrics.noteActive({
   load:()=>localStorage.getItem(storeKey('cbsg.active')), save:v=>localStorage.setItem(storeKey('cbsg.active'), v),
-  gc:window.goatcounter, now:Date.now(), pathname:location.pathname, online:navigator.onLine
+  gc:window.goatcounter, now:Date.now(), pathname:location.pathname, host:location.hostname, online:navigator.onLine
 }); }catch(e){} }
 // Shareable branded card: the route/ride shape + stats on a self-contained PNG (no basemap tiles,
 // so no attribution concern in the shared image). GPX stays for power users; this is for social.
@@ -1726,7 +1726,7 @@ function drawRideCard(coords, meta){
   dot(coords[0],'#22B573'); dot(coords[coords.length-1], getVar('--rec')||'#e02749');
   g.fillStyle=ink; g.font='800 96px system-ui,sans-serif'; g.fillText(meta.big, pad, 872);
   g.fillStyle=dim; g.font='500 32px system-ui,sans-serif'; g.fillText(meta.line, pad, 924);
-  g.fillStyle=dim; g.font='500 26px system-ui,sans-serif'; g.fillText('jiaenlin.github.io/cycling-buddy-sg', pad, S-64);
+  g.fillStyle=dim; g.font='500 26px system-ui,sans-serif'; g.fillText('cyclingbuddysg.com', pad, S-64);
   return cv;
 }
 function shareImage(coords, meta, filename){
@@ -1753,7 +1753,7 @@ $('rtImgBtn').addEventListener('click', ()=> routeResult && shareImage(routeResu
 }, 'cycling-buddy-route.png'));
 
 // ---------- share ----------
-const SHARE_URL = 'https://jiaenlin.github.io/cycling-buddy-sg/';
+const SHARE_URL = 'https://cyclingbuddysg.com/';
 $('shareBtn').addEventListener('click', async ()=>{
   ping('share');
   const data = {title:'Cycling Buddy SG', text:'Free offline cycling map for Singapore’s Park Connectors — routes, rain radar, ride recording.', url:SHARE_URL};

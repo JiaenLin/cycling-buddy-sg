@@ -13,8 +13,9 @@ const PREVIEW_SEGMENT = '/cycling-buddy-sg-preview/';
 // Every key the first-party runtime stores today (docs/operations/RELEASE_CHANNELS.md inventory).
 const PRODUCTION_KEYS = ['theme', 'wx', 'env', 'rec', 'cbsg.saved', 'cbsg.recent', 'cbsg.active',
   'cbsg.device', 'cbsg.handle', 'cbsg.fbqueue', 'cbsg.voted'];
-// Every first-party page script that touches localStorage carries the helper.
-const HELPER_FILES = ['app.js', 'feedback.js', 'what-we-collect.js'];
+// Every first-party page script that touches localStorage carries the helper (handoff.js: the domain
+// move sender, which runs only on the old production path, where the helper leaves keys bare).
+const HELPER_FILES = ['app.js', 'feedback.js', 'what-we-collect.js', 'handoff.js'];
 
 function helperSource(file) {
   const source = read(file);
@@ -66,6 +67,24 @@ test('a local dev server behaves like production unless served on the preview pa
   assert.equal(loadHelper('/cycling-buddy-sg-preview/').STORE_NS, 'preview:');
 });
 
+test('the new hosts are separate origins: bare keys on cyclingbuddysg.com and preview.cyclingbuddysg.com', () => {
+  // Both new hosts serve the tree at '/', so STORE_NS is '' on each; their storage is isolated by origin.
+  for (const file of HELPER_FILES) {
+    const { STORE_NS, storeKey } = loadHelper('/', file);
+    assert.equal(STORE_NS, '', file);
+    for (const key of PRODUCTION_KEYS) assert.equal(storeKey(key), key);
+  }
+  const { channels, channelSignal } = JSON.parse(read('release/channels.json'));
+  const origins = [channels.production.url, channels.previewCanary.url, channels.production.legacy.url].map(url => new URL(url).origin);
+  assert.equal(new Set(origins).size, 3, 'production, preview and the legacy address are three origins');
+  for (const url of [channels.production.url, channels.previewCanary.url]) assert.equal(new URL(url).pathname, '/');
+  assert.equal(channelSignal.previewHost, new URL(channels.previewCanary.url).hostname);
+  assert.equal(channelSignal.previewPath, PREVIEW_SEGMENT);
+  assert.ok(read('sw.js').includes(`self.location.hostname === '${channelSignal.previewHost}'`), 'sw.js CHANNEL host signal');
+  assert.ok(read('index.html').includes(`L.hostname==='${channelSignal.previewHost}'`), 'index.html preview host signal');
+  assert.ok(read('metrics.js').includes(`hostname === '${channelSignal.previewHost}'`), 'metrics.js channelOf host signal');
+});
+
 test('every preview key is prefixed and can never equal a production key', () => {
   for (const file of HELPER_FILES) {
     for (const pathname of ['/cycling-buddy-sg-preview/', '/cycling-buddy-sg-preview/index.html', '/cycling-buddy-sg-preview/feedback.html']) {
@@ -86,9 +105,11 @@ test('channel detection uses the same path signal as sw.js and the index.html ma
 });
 
 test('release/channels.json states the shared origin and matches the code', () => {
+  // After the domain move the shared jiaenlin.github.io origin is the legacy production address (and the
+  // old preview sub-path until it redirects); the rules for it are unchanged.
   const { sharedOrigin } = JSON.parse(read('release/channels.json'));
-  assert.equal(sharedOrigin.origin, new URL(JSON.parse(read('release/preview.json')).url).origin);
-  assert.equal(sharedOrigin.origin, new URL(JSON.parse(read('release/preview.json')).productionUrl).origin);
+  assert.equal(sharedOrigin.origin, new URL(JSON.parse(read('release/preview.json')).legacyProductionUrl).origin);
+  assert.equal(sharedOrigin.origin, new URL(JSON.parse(read('release/channels.json')).channels.production.legacy.url).origin);
   assert.equal(sharedOrigin.channelSignal, PREVIEW_SEGMENT);
   assert.equal(sharedOrigin.securityBoundary, false);
   assert.equal(sharedOrigin.localStorage.productionKeyPrefix, loadHelper('/cycling-buddy-sg/').STORE_NS);

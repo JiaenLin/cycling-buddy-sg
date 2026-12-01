@@ -61,6 +61,13 @@ test.describe('forward-versioned service-worker recovery drill', () => {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(html);
         return;
       }
+      // Stand-ins for the ride guides (docs/growth/SEO_PLAN.md): ordinary static pages inside the app's scope.
+      const guide = { '/ride/northern-explorer-loop/': 'Northern Explorer Loop guide', '/zh/ride/': '骑行指南' }[url.pathname];
+      if (guide) {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+          .end(`<!doctype html><meta charset="utf-8"><title>${guide}</title><h1>${guide}</h1>`);
+        return;
+      }
       let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
       const target = path.resolve(root, relative);
       if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
@@ -361,6 +368,86 @@ test.describe('forward-versioned service-worker recovery drill', () => {
     expect(finalState.caches).toContain('cbsg-drill-recovery-prod-shell');
     expect(finalState.caches).not.toContain('cbsg-drill-old-prod-shell');
     expect(finalState.caches).not.toContain('cbsg-drill-bad-prod-shell');
+  });
+
+  test('answers only the app\'s own pages with the shell; other pages in scope come from the network', async ({ page, context }) => {
+    // The ride guides (ride/…, zh/ride/…) live inside the app's scope. Answering them with the cached app
+    // shell would show a broken map (its relative assets resolve under /ride/…). They are network-first,
+    // with a copy kept for offline; a missing page is the server's 404, never the app.
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => window.registrationReady);
+    await page.reload();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    const appTitle = /^Cycling Buddy SG/;
+
+    for (const [path, title] of [['/ride/northern-explorer-loop/', 'Northern Explorer Loop guide'], ['/zh/ride/', '骑行指南']]) {
+      await page.goto(`${origin}${path}`, { waitUntil: 'load' });
+      await expect(page).toHaveTitle(title);
+      expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);   // the worker was asked
+      await expect.poll(() => page.evaluate(async () => Boolean(await caches.match(location.href)))).toBe(true);
+    }
+    const missing = await page.goto(`${origin}/ride/no-such-loop/`, { waitUntil: 'load' });
+    expect(missing.status()).toBe(404);
+    await expect(page).not.toHaveTitle(appTitle);
+    expect(await page.evaluate(async () => Boolean(await caches.match(location.href)))).toBe(false);   // never keep an error page
+
+    await context.setOffline(true);
+    try {
+      await page.goto(`${origin}/ride/northern-explorer-loop/`, { waitUntil: 'load' });
+      await expect(page).toHaveTitle('Northern Explorer Loop guide');                                   // the kept copy
+      await page.goto(`${origin}/index.html`, { waitUntil: 'load' });
+      await expect(page).toHaveTitle(appTitle);                                                         // the app: from the shell
+      await page.goto(`${origin}/feedback.html`, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('h1')).toHaveText('Feedback');
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
+  test('never answers the domain-move kill switch (handoff.json) from a cache, online or offline', async ({ page, context }) => {
+    // handoff.js probes https://cyclingbuddysg.com/handoff.json on the old address before moving a rider;
+    // a cached {"accept":true} would move riders while the new site is down or switched off. The worker
+    // must leave both the cross-origin probe and the same-origin file to the network, every time.
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => window.registrationReady);
+    await page.reload();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+
+    const urls = [`${origin}/handoff.json`, 'https://cyclingbuddysg.com/handoff.json'];
+    let answered = 0;
+    await context.route('**/handoff.json', route => {
+      answered += 1;
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600' },
+        body: '{"accept":true}'
+      });
+    });
+    for (let round = 0; round < 2; round++) {
+      for (const url of urls) {
+        expect(await page.evaluate(u => fetch(u).then(r => r.json()).then(j => j.accept), url)).toBe(true);
+      }
+    }
+    expect(answered).toBe(4);                                         // every request reached the network
+    expect(await page.evaluate(async list => {
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const url of list) if (await cache.match(url, { ignoreSearch: true })) return `${name}: ${url}`;
+      }
+      return null;
+    }, urls)).toBeNull();
+
+    await context.unroute('**/handoff.json');
+    await context.setOffline(true);
+    try {
+      for (const url of urls) {
+        expect(await page.evaluate(u => fetch(u, { cache: 'no-store' }).then(() => 'answered', () => 'failed'), url)).toBe('failed');
+      }
+    } finally {
+      await context.setOffline(false);
+    }
   });
 
   test('serves the What we collect page as itself and keeps it working offline after one online view', async ({ page, context }) => {

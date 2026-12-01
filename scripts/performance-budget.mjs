@@ -22,7 +22,9 @@ const totals = {
   offlineShell: shellFiles.reduce((total, file) => total + bytes(file), 0),
   routingGraph: bytes('data/graph.json'),
   vendoredRuntime: ['vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/goatcounter-count.js'].reduce((total, file) => total + bytes(file), 0),
-  firstPartyJavaScript: ['app.js', 'router.js', 'metrics.js', 'sw.js'].reduce((total, file) => total + bytes(file), 0)
+  // The map page's own scripts and the service worker. handoff.js (the domain-move sender) loads on
+  // every map-page visit, async after app.js, so it counts here although it is not in the eager shell.
+  firstPartyJavaScript: ['app.js', 'router.js', 'metrics.js', 'handoff.js', 'sw.js'].reduce((total, file) => total + bytes(file), 0)
 };
 const limits = {
   allApprovedRuntime: budget.assetBytes.allApprovedRuntimeMax,

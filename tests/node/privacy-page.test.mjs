@@ -17,7 +17,7 @@ const english = section('en');
 const chinese = section('zh');
 
 test('every GoatCounter event the app sends is named in both languages', () => {
-  const sources = ['app.js', 'feedback.js', 'router.js', 'metrics.js'].map(read).join('\n');
+  const sources = ['app.js', 'feedback.js', 'router.js', 'metrics.js', 'handoff.js'].map(read).join('\n');
   // ping('name') calls plus the fixed list that metrics.test.mjs pins to metrics.js and app.js.
   const contract = JSON.parse(read('release/health-privacy.json')).productAnalytics.events;
   const events = new Set([
@@ -25,7 +25,8 @@ test('every GoatCounter event the app sends is named in both languages', () => {
     ...[...sources.matchAll(/goatcounter\.count\(\s*\{\s*path\s*:\s*['"]([\w-]+)['"]/g)].map(match => match[1]),
     ...contract
   ]);
-  assert.ok(events.size >= 9, `expected the shipped events, found ${[...events].join(', ')}`);
+  assert.ok(events.size >= 11, `expected the shipped events, found ${[...events].join(', ')}`);
+  for (const event of ['handoff-out', 'handoff-in']) assert.ok(contract.includes(event), event);
   for (const event of events) {
     assert.ok(english.includes(`<code>${event}</code>`), `English section does not list event "${event}"`);
     assert.ok(chinese.includes(`<code>${event}</code>`), `Chinese section does not list event "${event}"`);
@@ -69,14 +70,15 @@ test('every third-party service the runtime contacts is disclosed in both langua
     [/^api-open\.data\.gov\.sg$/, 'data.gov.sg'],
     [/(^|\.)goatcounter\.com$/, 'GoatCounter'],
     [/\.workers\.dev$/, 'Cloudflare'],
-    [/^jiaenlin\.github\.io$/, 'GitHub Pages']
+    [/^jiaenlin\.github\.io$/, 'GitHub Pages'],
+    [/^(preview\.)?cyclingbuddysg\.com$/, 'GitHub Pages']   // the app's own address, hosted by GitHub Pages
   ];
   // In the code but never contacted in the background: XML/JSON-LD namespaces, and links that only
   // open when the rider taps them (covered by the page's "links to other websites" line). t.me is the
   // About "Get updates on Telegram" link: a plain link, no Telegram script or widget. www.nparks.gov.sg
   // is the mountain-biking page the MTB popup and Layers row link to (check closures): a plain link.
   const notContacted = new Set(['www.topografix.com', 'schema.org', 'github.com', 't.me', 'www.nparks.gov.sg']);
-  const files = ['app.js', 'router.js', 'feedback.js', 'sw.js', 'index.html', 'feedback.html', 'what-we-collect.html'];
+  const files = ['app.js', 'router.js', 'feedback.js', 'sw.js', 'index.html', 'feedback.html', 'what-we-collect.html', 'handoff.js'];
   const hosts = new Set(files.flatMap(file => [...read(file).matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(match => match[1].toLowerCase())));
   for (const host of hosts) {
     if (notContacted.has(host)) continue;
@@ -98,14 +100,32 @@ test('every key the app keeps on the phone has been reviewed against the page', 
       theme: 'light or dark theme choice', 'cbsg.device': 'the random vote code', 'cbsg.handle': 'the name to credit',
       'cbsg.fbqueue': 'reports waiting to send', 'cbsg.voted': 'which reports you liked'
     },
-    'what-we-collect.js': { theme: 'light or dark theme choice' }
+    'what-we-collect.js': { theme: 'light or dark theme choice' },
+    // The domain move: the sender reads what it carries (and sends queued reports first); the receiver in
+    // index.html writes the same keys on the new address, plus when the transfer happened.
+    'handoff.js': {
+      'cbsg.fbqueue': 'reports waiting to send are sent first', rec: 'A ride you are still recording',
+      'cbsg.saved': 'your saved places and recent destinations', 'cbsg.recent': 'your saved places and recent destinations',
+      theme: 'your theme choice', 'cbsg.device': 'the random vote code', 'cbsg.handle': 'the name to credit',
+      'cbsg.voted': 'which reports you liked', 'cbsg.active': 'the two week labels'
+    },
+    'index.html': {
+      'cbsg.saved': 'your saved places and recent destinations', 'cbsg.recent': 'your saved places and recent destinations',
+      'cbsg.voted': 'which reports you liked', theme: 'your theme choice', 'cbsg.device': 'the random vote code',
+      'cbsg.handle': 'the name to credit', 'cbsg.active': 'the two week labels',
+      'cbsg.migrated': 'when your places were brought over from the old address'
+    }
   };
   for (const [file, keys] of Object.entries(reviewed)) {
     const source = read(file);
     // Keys may be wrapped in the per-channel storeKey() helper (tests/node/channel-storage.test.mjs).
     const used = new Set([
       ...[...source.matchAll(/localStorage\.(?:getItem|setItem|removeItem)\(\s*(?:storeKey\(\s*)?['"]([^'"]+)['"]/g)].map(match => match[1]),
-      ...[...source.matchAll(/\bls(?:Get|Set)\(\s*['"]([^'"]+)['"]/g)].map(match => match[1])
+      ...[...source.matchAll(/\bls(?:Get|Set)\(\s*['"]([^'"]+)['"]/g)].map(match => match[1]),
+      // handoff.js reads through read('key'); the index.html receiver through get/put/merge('key') and a settings list.
+      ...(file === 'handoff.js' ? [...source.matchAll(/\bread\('([^']+)'\)/g)].map(match => match[1]) : []),
+      ...(file === 'index.html' ? [...source.matchAll(/\b(?:get|put|merge)\('([^']+)'|\[\['([^']+)'|\],\['([^']+)'/g)]
+        .map(match => match[1] || match[2] || match[3]) : [])
     ]);
     for (const key of used) {
       assert.ok(key in keys, `${file} stores new on-device key "${key}": disclose it on what-we-collect.html and review it here`);
@@ -114,6 +134,15 @@ test('every key the app keeps on the phone has been reviewed against the page', 
     for (const key of Object.keys(keys)) assert.ok(used.has(key), `${file}: reviewed key "${key}" not found; is the key scan still working?`);
   }
   assert.ok(chinese.includes('两个周标签'), 'Chinese section must describe the on-device weekly-count record');
+  assert.ok(chinese.includes('收藏的地点从旧网址转过来的时间') && chinese.includes('迁往 cyclingbuddysg.com'),
+    'Chinese section must describe the domain move and its on-device record');
+  // What the move carries and what it never carries, as the page says, in both languages.
+  for (const phrase of ['in the part after the “#”', 'Browsers never send that part to any server', 'Nothing is deleted at the old address']) {
+    assert.ok(english.includes(phrase), `English move section must say "${phrase}"`);
+  }
+  for (const phrase of ['“#”后面的部分', '浏览器从不把这部分发送给任何服务器', '旧网址上的资料不会被删除']) {
+    assert.ok(chinese.includes(phrase), `Chinese move section must say "${phrase}"`);
+  }
   assert.ok(!/indexedDB|document\.cookie/.test(['app.js', 'feedback.js', 'router.js'].map(read).join('\n')),
     'new storage mechanism (IndexedDB/cookies): update what-we-collect.html, which says the app sets no cookies');
 });
@@ -150,16 +179,16 @@ test('the page is registered, linked from About, and loads nothing third-party',
     assert.ok(supplemental.includes(file), `${file} must be a hashed, HTTP-verified deployment asset`);
   }
   const sw = read('sw.js');
-  assert.ok(sw.includes("endsWith('/what-we-collect.html') ? 'what-we-collect.html'"),
+  assert.ok(sw.includes("/^(?:feedback|what-we-collect)\\.html$/.test(rel) ? rel"),
     'sw.js must serve the page itself on navigation (not the map shell)');
-  const url = 'https://jiaenlin.github.io/cycling-buddy-sg/what-we-collect.html';
+  const url = 'https://cyclingbuddysg.com/what-we-collect.html';
   assert.ok(read('sitemap.xml').includes(`<loc>${url}</loc>`), 'sitemap.xml must list the page');
   assert.ok(read('llms.txt').includes(url), 'llms.txt must link the page');
   const about = read('index.html').match(/<div class="sheet" id="sheet"[\s\S]*?<div class="sheet" id="installSheet"/)[0];
   assert.ok(about.includes('href="what-we-collect.html"') && about.includes('href="what-we-collect.html#pledge"'),
     'About must link the page and the pledge');
   for (const [, value] of page.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
-    if (value.startsWith('https://jiaenlin.github.io/')) continue;     // canonical URL, not a fetch
+    if (value.startsWith('https://cyclingbuddysg.com/')) continue;     // canonical URL, not a fetch
     assert.ok(!/^(?:https?:)?\/\//i.test(value), `what-we-collect.html loads a third-party resource: ${value}`);
     assert.ok(fs.existsSync(new URL(`../../${value}`, import.meta.url)), `what-we-collect.html: missing asset ${value}`);
   }

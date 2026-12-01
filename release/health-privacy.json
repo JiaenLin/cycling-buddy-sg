@@ -34,14 +34,15 @@
   "productAnalytics": {
     "scope": "Separate from release-health monitoring: clientTelemetry=false above means health checks never use real-user data. Product usage is counted only as the aggregate GoatCounter page views and the fixed event names below; release health never reads them.",
     "provider": "GoatCounter via the vendored, checksum-pinned vendor/goatcounter-count.js",
-    "events": ["route-planned", "ride-saved", "gpx-export", "share", "share-image", "install", "active-week", "first-active", "retained-w4"],
+    "events": ["route-planned", "ride-saved", "gpx-export", "share", "share-image", "install", "active-week", "first-active", "retained-w4", "handoff-out", "handoff-in"],
     "previewChannelEventPrefix": "preview/",
-    "eventPayload": "Event name (as path and title) with an empty referrer. Cohort events (active-week, first-active, retained-w4) are also sent without a GoatCounter session. The vendored script itself adds screen width and the page query string (the app never sets one) to every hit.",
+    "eventPayload": "Event name (as path and title) with an empty referrer. Cohort events (active-week, first-active, retained-w4) are also sent without a GoatCounter session. The vendored script itself adds screen width and the page query string (the app never sets one) to every hit. handoff-out (the old address sends a rider on) and handoff-in (the new address receives them; it replaces that load's page view) are sent the same way; the carried places travel only in the URL fragment, which GoatCounter never receives.",
     "goatcounterSettings": { "on": ["sessions", "referrer", "user-agent", "screen-size"], "off": ["country", "languages"] },
     "serverDerived": "With these settings GoatCounter derives, server-side and per request: the browser and system name (for example Safari, iOS) from the User-Agent header, which itself is not stored; and an 8-hour session grouping visits from the same browser, derived from IP and User-Agent with a rotating salt and not stored as an IP. Cohort events opt out of the session (no_session). No country or language is derived.",
-    "deviceStorage": "localStorage key cbsg.active (preview:cbsg.active on preview, via storeKey in app.js) holds the last-reported and first-active ISO week strings only; it is never transmitted.",
+    "deviceStorage": "localStorage key cbsg.active (preview:cbsg.active on preview, via storeKey in app.js) holds the last-reported and first-active ISO week strings only; it is never transmitted. The domain move adds cbsg.migrated on the new address: the time a transfer from the old address was last imported; it is never transmitted.",
     "neverSent": ["device or user identifier", "location or route", "ride trace", "stored ISO weeks"],
     "missedEvents": "Not queued or retried beyond the next qualifying action in the same ISO week; a lost event is an accepted undercount.",
-    "definitions": "docs/data/METRICS.md"
+    "definitions": "docs/data/METRICS.md",
+    "pagePaths": "Page views keep one path per channel on every host: production /cycling-buddy-sg/, preview /cycling-buddy-sg-preview/ (index.html goatcounter.path)."
   }
 }

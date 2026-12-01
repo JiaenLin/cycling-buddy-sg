@@ -12,7 +12,9 @@ vendored code, first-party JavaScript and the service-worker tile-entry cap. Sin
 and rideable data are not eager-shell assets: install warms them best-effort (revalidated, so a first
 visit does not download them twice) and they are cached on first use otherwise; the MTB lines load
 only when that layer is turned on. They count under all approved runtime and installed core, not the
-offline shell. Lowering a budget needs no
+offline shell. First-party JavaScript is the map page's own scripts (`app.js`, `router.js`,
+`metrics.js` and, since cbsg-v57, the domain-move sender `handoff.js`, which loads on every map-page
+visit although it is not in the eager shell) plus `sw.js`. Lowering a budget needs no
 owner approval but must be recorded in the release's update report.
 
 Interaction timings use the browser's monotonic performance clock so test-runner IPC and runner

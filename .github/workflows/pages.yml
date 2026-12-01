@@ -1,0 +1,53 @@
+name: Publish GitHub Pages
+
+# Publishes the committed tree as-is (no build step) for the two repositories that serve a custom
+# domain through the GitHub Actions publishing source: JiaenLin/cyclingbuddysg-web (cyclingbuddysg.com)
+# and JiaenLin/cycling-buddy-sg-preview (preview.cyclingbuddysg.com). The domain lives in each
+# repository's Pages settings, never in a CNAME file (scripts/verify.mjs forbids one). On the old
+# repository, JiaenLin/cycling-buddy-sg, the guard below skips the job: it keeps branch publishing from
+# `production` at https://jiaenlin.github.io/cycling-buddy-sg/ and must never get a custom domain.
+# Runbook: docs/operations/DOMAIN_MOVE.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish-pages
+    if: github.repository == 'JiaenLin/cyclingbuddysg-web' || github.repository == 'JiaenLin/cycling-buddy-sg-preview'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Stage the committed tree, minus development-only folders
+        # git archive = tracked files only (no node_modules). tests/, docs/ and .github/ are not served
+        # assets; no release-manifest asset (sw.js shell + release/deployment-assets.json) lives in them.
+        run: |
+          site="$RUNNER_TEMP/site"
+          mkdir -p "$site"
+          git archive --format=tar HEAD | tar -x -C "$site"
+          rm -rf "$site/tests" "$site/docs" "$site/.github" "$site/node_modules"
+          test ! -e "$site/CNAME"
+          for f in index.html sw.js handoff.js handoff.json manifest.webmanifest data/graph.json; do test -f "$site/$f"; done
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

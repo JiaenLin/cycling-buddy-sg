@@ -1,15 +1,12 @@
 /* Cycling Buddy SG PWA service worker — offline app shell + runtime basemap tile cache
    © 2026 Lin Jiaen · All rights reserved */
-const VERSION = 'cbsg-v56';
+const VERSION = 'cbsg-v57';
 
-// Preview and production are served from the SAME origin (jiaenlin.github.io) under different
-// sub-paths (/cycling-buddy-sg/ and /cycling-buddy-sg-preview/). CacheStorage is per-ORIGIN, so
-// without namespacing the two channels share cache buckets AND — worse — each channel's activate
-// step used to delete every cache that was not the current version's, which meant a newer preview
-// deploy would wipe the *production* app's offline shell on any browser that had visited both.
-// Namespacing every cache by channel, scoping all cache reads to this channel's named caches, and
-// only ever deleting this channel's own caches keeps the two installs completely independent.
-const CHANNEL = self.location.pathname.includes('/cycling-buddy-sg-preview/') ? 'preview' : 'prod';
+// Channel: preview on preview.cyclingbuddysg.com or the old /cycling-buddy-sg-preview/ path. On
+// jiaenlin.github.io both channels share one origin and CacheStorage, so caches are named per channel
+// and only this channel's own are read or reaped (v42→v43: a preview deploy wiped production's shell).
+const CHANNEL = (self.location.hostname === 'preview.cyclingbuddysg.com'
+  || self.location.pathname.includes('/cycling-buddy-sg-preview/')) ? 'preview' : 'prod';
 const SHELL = VERSION + '-' + CHANNEL + '-shell';
 const TILES = VERSION + '-' + CHANNEL + '-tiles';
 const TILE_MAX = 800; // cap runtime tile cache entries
@@ -76,22 +73,24 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   const sameOrigin = url.origin === self.location.origin;
 
+  // Domain-move kill switch (handoff.js): always the live answer, never cached.
+  if(url.pathname.endsWith('/handoff.json')) return;
+
   // Analytics beacon (GoatCounter) -> never cache; let the pixel/beacon hit the network directly
   // so counts always register and the tile cache stays clean. (gc.zgo.at kept for older clients.)
   if(url.hostname === 'gc.zgo.at' || url.hostname.endsWith('.goatcounter.com')) return;
 
-  // App navigations -> serve the matching cached page (offline-first). The feedback and "What we
-  // collect" pages are their own documents, so route them there; everything else is the main app
-  // shell. Reads are scoped to this channel's SHELL cache so a stray same-origin cache from the other
-  // channel can never be served. what-we-collect.html is kept out of the eager shell (offline-shell
-  // byte budget), so it is cached the first time it opens online and then works offline too.
+  // Navigations: only the app's own pages come from this channel's SHELL cache, offline-first (the scope
+  // root and index.html, feedback.html, and what-we-collect.html, cached on its first online view). Other
+  // pages in scope, e.g. the ride guides (ride/…, zh/ride/…), are not the app: network first, a copy kept
+  // for offline, never the app shell.
   if(req.mode === 'navigate'){
-    const page = url.pathname.endsWith('/feedback.html') ? 'feedback.html'
-      : url.pathname.endsWith('/what-we-collect.html') ? 'what-we-collect.html' : 'index.html';
-    e.respondWith(caches.open(SHELL).then(c => c.match(page).then(r => r || fetch(req).then(res => {
-      if(page === 'what-we-collect.html' && res && res.ok && !res.redirected) c.put(page, res.clone());
+    const rel = url.pathname.slice(new URL(self.registration.scope).pathname.length);
+    const page = rel === '' || rel === 'index.html' ? 'index.html' : /^(?:feedback|what-we-collect)\.html$/.test(rel) ? rel : null;
+    e.respondWith(caches.open(SHELL).then(c => (page ? c.match(page) : Promise.resolve()).then(r => r || fetch(req).then(res => {
+      if((!page || page === 'what-we-collect.html') && res.ok && !res.redirected) c.put(page || req, res.clone());
       return res;
-    }))));
+    }).catch(() => c.match(page || req).then(r => r || Response.error())))));
     return;
   }
 
@@ -111,7 +110,7 @@ self.addEventListener('fetch', e => {
   if(sameOrigin){
     e.respondWith(
       caches.open(SHELL).then(cache => cache.match(req).then(hit => hit || fetch(req).then(res => {
-        if(res.ok) cache.put(req, res.clone());
+        if(res.ok) cache.put(req, res.clone());   // never keep an error page
         return res;
       }).catch(() => hit)))
     );

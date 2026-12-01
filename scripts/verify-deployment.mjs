@@ -12,16 +12,19 @@ const urlOverride = urlIndex >= 0 ? args[urlIndex + 1] : null;
 const manifestPath = path.resolve(root, manifestArg || '');
 if (!manifestArg || !manifestPath.startsWith(`${root}${path.sep}`)) {
   console.error('Usage: npm run release:verify-deployment -- release/baselines/<version>.json [--url https://preview.example/]');
+  console.error('Without --url, verifies the manifest deploymentUrl and, when recorded, its legacyDeploymentUrl.');
   process.exit(2);
 }
 
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-const base = new URL(urlOverride || manifest.release.deploymentUrl);
-if (base.protocol !== 'https:') throw new Error('Deployment verification requires HTTPS');
+// Production and the legacy address (same commit) are both production surfaces after the domain move.
+const bases = (urlOverride ? [urlOverride]
+  : [manifest.release.deploymentUrl, manifest.release.legacyDeploymentUrl].filter(Boolean)).map(url => new URL(url));
+if (bases.some(base => base.protocol !== 'https:')) throw new Error('Deployment verification requires HTTPS');
 const failures = [];
 let verified = 0;
 
-async function verify(file, expected) {
+async function verify(base, file, expected) {
   const url = new URL(file, base);
   url.searchParams.set('release-verify', manifest.release.candidateCommit);
   const response = await fetch(url, { cache: 'no-store', headers: { 'cache-control': 'no-cache' } });
@@ -32,19 +35,21 @@ async function verify(file, expected) {
   if (hash !== expected.sha256) throw new Error(`sha256 ${hash}, expected ${expected.sha256}`);
 }
 
-for (const [file, expected] of Object.entries(manifest.assets)) {
-  try {
-    await verify(file, expected);
-    verified += 1;
-    console.log(`PASS  ${file}`);
-  } catch (error) {
-    failures.push({ file, error: error.message });
-    console.error(`FAIL  ${file} — ${error.message}`);
+for (const base of bases) {
+  for (const [file, expected] of Object.entries(manifest.assets)) {
+    try {
+      await verify(base, file, expected);
+      verified += 1;
+      console.log(`PASS  ${new URL(file, base).href}`);
+    } catch (error) {
+      failures.push({ file, base: base.href, error: error.message });
+      console.error(`FAIL  ${new URL(file, base).href} — ${error.message}`);
+    }
   }
 }
 
 if (failures.length) {
-  console.error(`\nDEPLOYMENT VERIFICATION FAILED: ${failures.length} of ${Object.keys(manifest.assets).length} assets`);
+  console.error(`\nDEPLOYMENT VERIFICATION FAILED: ${failures.length} of ${Object.keys(manifest.assets).length * bases.length} asset checks`);
   process.exitCode = 1;
 } else {
   console.log(`\nDEPLOYMENT VERIFIED: ${verified} assets match ${manifest.release.candidateCommit}`);

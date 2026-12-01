@@ -1,10 +1,13 @@
 {
   "repository": "JiaenLin/cycling-buddy-sg-preview",
   "branch": "main",
-  "url": "https://jiaenlin.github.io/cycling-buddy-sg-preview/",
-  "productionRepository": "JiaenLin/cycling-buddy-sg",
-  "productionBranch": "production",
-  "productionUrl": "https://jiaenlin.github.io/cycling-buddy-sg/",
+  "url": "https://preview.cyclingbuddysg.com/",
+  "productionRepository": "JiaenLin/cyclingbuddysg-web",
+  "productionBranch": "main",
+  "productionUrl": "https://cyclingbuddysg.com/",
+  "legacyProductionRepository": "JiaenLin/cycling-buddy-sg",
+  "legacyProductionBranch": "production",
+  "legacyProductionUrl": "https://jiaenlin.github.io/cycling-buddy-sg/",
   "promotion": "same-commit-fast-forward-to-production",
-  "rule": "Merge through protected main, wait for both checks on the resulting candidate SHA, push that exact SHA unchanged to preview, verify all manifest assets and record owner approval, then fast-forward the protected production branch to the identical SHA without rebuilding."
+  "rule": "Merge through protected main, wait for both checks on the resulting candidate SHA, push that exact SHA unchanged to preview main, verify all manifest assets and record owner approval, then fast-forward cyclingbuddysg-web main to the identical SHA without rebuilding, verify https://cyclingbuddysg.com/ serves it, and only then fast-forward the legacy production branch to the same SHA."
 }
