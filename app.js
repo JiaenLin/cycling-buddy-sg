@@ -32,7 +32,7 @@ let user=null, nearest=null, locActive=false, pendingStartLoc=false;
 let routeMode=false, graphReady=false, graphLoading=null;
 let routeStart=null, routeEnd=null, routeResult=null, mkStart=null, mkEnd=null;
 let routeOptions=null, routeSel='best', routeEndName=null, routeEndRef=null, altsOpen=false;
-let routeVias=[];   // multi-stop: ordered intermediate waypoints [{ll,name,ref,marker,reached}], ll null until set
+let routeVias=[];   // multi-stop: ordered stops between start and destination [{ll,name,marker}]
 const MAX_VIAS=5;
 let recording=false, track=[], recDist=0, recStart=0, recStartEpoch=0, recTimer=null, lastPt=null;
 let pendingUpdateWorker=null, renderPendingUpdate=null;
@@ -60,7 +60,6 @@ if(STORE_NS){ try{ const p=localStorage.getItem('cbsg.saved'); if(p!==null && lo
 // ---------- theme (before map init) ----------
 const savedTheme = localStorage.getItem(storeKey('theme'));
 document.documentElement.setAttribute('data-theme', savedTheme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'));
-function updateThemeMeta(){ /* keep <meta theme-color> honest for the installed app */ }
 
 // ---------- map ----------
 const map = new maplibregl.Map({
@@ -88,11 +87,13 @@ geo.on('trackuserlocationend', () => setLocActive(false));
 map.on('style.load', addLayers);          // fires on first load and after every setStyle
 map.on('load', () => { mapLoaded=true; tryFit(); resumeRec(); });
 
+// Tap popups for map features share one look: the pcn-popup card at the tap point.
+const pcnPopup=(e,html,w)=>new maplibregl.Popup({className:'pcn-popup', closeButton:true, maxWidth:(w||240)+'px'}).setLngLat(e.lngLat).setHTML(html).addTo(map);
 // tap-to-identify — prefer a park connector, fall back to a cycling path (handlers re-apply after a theme switch)
 function onMapClick(e){
   // While planning, a tap sets a point only while one is still needed; once both ends
   // exist the tap falls through to feature inspection, so a stray tap never wipes the route.
-  if(routeMode && routeNeedsPoint()){ handleRouteClick([e.lngLat.lng, e.lngLat.lat]); return; }
+  if(routeMode && (!routeStart || !routeEnd)){ handleRouteClick([e.lngLat.lng, e.lngLat.lat]); return; }
   // a closure alert outranks everything — it's the most important thing to surface if tapped
   const closeLayers=['closed-marker','risk-glow'].filter(id=>map.getLayer(id));
   const closeHit = closeLayers.length ? map.queryRenderedFeatures(e.point,{layers:closeLayers})[0] : null;
@@ -104,7 +105,7 @@ function onMapClick(e){
   const lineLayers=['pcn-line','rail-open','rail-closed','mtb-route','mtb-trail','cpn-line','rideable-line'].filter(id=>map.getLayer(id));
   const hits = lineLayers.length ? map.queryRenderedFeatures(e.point,{layers:lineLayers}) : [];
   const isRail=id=>id==='rail-open'||id==='rail-closed';
-  const isMtb=id=>id==='mtb-route'||id==='mtb-trail';
+  const isMtb=id=>id.startsWith('mtb-');
   if(!hits.length){
     if(wxVisible){ showWxPopup(e); return; }   // rain map is on → that tap means "forecast here"
     // otherwise fall through to the park underneath, if any
@@ -125,7 +126,7 @@ function onMapClick(e){
   } else {
     html=`<b><i class="sw" style="background:${getVar('--cpn')}"></i>Cycling path</b>${f.properties.area?`<span class="pk">${esc(f.properties.area)}</span>`:''}`;
   }
-  new maplibregl.Popup({className:'pcn-popup', closeButton:true, maxWidth:'240px'}).setLngLat(e.lngLat).setHTML(html).addTo(map);
+  pcnPopup(e,html);
 }
 map.on('click', onMapClick);
 function showClosurePopup(e){
@@ -135,7 +136,7 @@ function showClosurePopup(e){
   const link = c.url ? `<a class="pk-link" href="${esc(c.url)}" target="_blank" rel="noopener">Official diversion map ↗</a>`
                      : (c.src ? `<span class="pk" style="opacity:.75">Source: ${esc(c.src)}</span>` : '');
   const html=`<b><i class="sw" style="background:var(--closed)"></i>${esc(title)}</b><span class="pk">${esc(note)}</span>${link}`;
-  new maplibregl.Popup({className:'pcn-popup', closeButton:true, maxWidth:'250px'}).setLngLat(e.lngLat).setHTML(html).addTo(map);
+  pcnPopup(e,html,250);
 }
 ['pcn-line','cpn-line','rideable-line','rail-open','rail-closed','mtb-route','mtb-trail','racks-pt','parks-fill','closed-marker','risk-glow'].forEach(id=>{
   map.on('mouseenter', id, () => map.getCanvas().style.cursor='pointer');
@@ -146,7 +147,7 @@ function showRackPopup(e, f){
   const bits=[ n? `${n} space${n===1?'':'s'}` : 'Bicycle rack', sh?'sheltered':'open-air' ];
   if(t && t!=='Single') bits.push(t.toLowerCase()==='yellow-box' ? 'yellow box' : t.toLowerCase()+'-tier');
   const html=`<b><i class="sw sw-rack">P</i>Bike parking</b><span class="pk">${esc(bits.join(' · '))}</span>`;
-  new maplibregl.Popup({className:'pcn-popup', closeButton:true, maxWidth:'240px'}).setLngLat(e.lngLat).setHTML(html).addTo(map);
+  pcnPopup(e,html);
 }
 function showParkPopup(e, f){
   const p=f.properties, reserve=p.kind==='reserve';
@@ -154,20 +155,16 @@ function showParkPopup(e, f){
   const size = ha>=100 ? (ha/100).toFixed(1)+' km²' : ha.toFixed(1)+' ha';
   const sub = (reserve?'Nature reserve':'Park') + ' · ' + size;
   const html=`<b><i class="sw" style="background:var(--park)"></i>${esc(p.name)}</b><span class="pk">${esc(sub)}</span>`;
-  new maplibregl.Popup({className:'pcn-popup', closeButton:true, maxWidth:'240px'}).setLngLat(e.lngLat).setHTML(html).addTo(map);
+  pcnPopup(e,html);
 }
-// Mountain-bike line popup — a named route, or a difficulty-graded singletrack segment.
-const MTB_GRADE = ['very easy','easy','intermediate','advanced','expert'];
-const MTB_GRADE_TAG = ['','green','blue','black','double-black'];
+// Mountain-bike line popup — a named route, or a difficulty-graded singletrack segment (OSM names
+// are escaped; grade 0–4 maps to the IMBA-style colours riders see on trail signs).
+const MTB_GRADE=['very easy','easy','intermediate','advanced','expert'], MTB_TAG=['','green','blue','black','double-black'];
 function mtbPopupHtml(f){
-  const p=f.properties, col=getVar('--mtb'), km=Number(p.km)||0;
-  if(p.kind==='route'){
-    const kind = p.network==='lcn' ? 'Off-road cycling route' : 'Mountain-bike route';
-    return `<b><i class="sw" style="background:${col}"></i>${esc(p.name||'Mountain-bike route')}</b><span class="pk">${kind} · ${km.toFixed(1)} km off-road</span>`;
-  }
-  const g=Math.max(0,Math.min(4,Number(p.grade)||0));
-  const tag=MTB_GRADE_TAG[g];
-  return `<b><i class="sw" style="background:${col}"></i>${esc(p.name||'Off-road trail')}</b><span class="pk">Singletrack · ${MTB_GRADE[g]}${tag?' · '+tag:''} · ${km.toFixed(1)} km</span>`;
+  const p=f.properties, km=(Number(p.km)||0).toFixed(1), g=Math.max(0,Math.min(4,Number(p.grade)||0)), b='<b><i class="sw" style="background:var(--mtb)"></i>';
+  return p.kind==='route'
+    ? `${b}${esc(p.name||'Mountain-bike route')}</b><span class="pk">${p.network==='lcn'?'Off-road cycling route':'Mountain-bike route'} · ${km} km off-road</span>`
+    : `${b}${esc(p.name||'Off-road trail')}</b><span class="pk">Singletrack · ${MTB_GRADE[g]}${g?' · '+MTB_TAG[g]:''} · ${km} km</span>`;
 }
 
 function addLayers(){
@@ -215,20 +212,17 @@ function addLayers(){
   if(!map.getLayer('rideable-line')) map.addLayer({id:'rideable-line',type:'line',source:'rideable',
     layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9}});
 
-  // Mountain-bike trails (OSM route=mtb relations + reserve-cluster mtb:scale singletrack) — off-road,
-  // drawn above the grey cycling-path network but below the park connectors so the PCN stays dominant.
-  // Sanctioned named routes render as a solid clay line; unofficial technical singletrack as a dashed one.
+  // Mountain-bike trails (OSM; not routable): solid = named route, dashed = graded singletrack. Above the
+  // cycling paths, below the PCN. The GeoJSON is a runtime asset, kept out of the eager offline shell.
   const mtbColor = getVar('--mtb') || (dark ? '#FB6E3C' : '#C2410C');
   const wMtb  = ['interpolate',['linear'],['zoom'], 11,1.2, 14,2.4, 17,4.2];
   const wMtbC = ['interpolate',['linear'],['zoom'], 11,2.6, 14,4.2, 17,6.6];
-  const mtbVis = mtbVisible ? 'visible' : 'none';
+  const mtbLine = (id,cap,paint,kind) => { if(!map.getLayer(id)) map.addLayer({id,type:'line',source:'mtb',...(kind?{filter:['==',['get','kind'],kind]}:{}),
+    layout:{'line-join':'round','line-cap':cap,'visibility':mtbVisible?'visible':'none'}, paint}); };
   if(!map.getSource('mtb')) map.addSource('mtb',{type:'geojson',data:'data/mtb.lines.geojson'});
-  if(!map.getLayer('mtb-casing')) map.addLayer({id:'mtb-casing',type:'line',source:'mtb',
-    layout:{'line-join':'round','line-cap':'round','visibility':mtbVis}, paint:{'line-color':casing,'line-width':wMtbC,'line-opacity':0.7}});
-  if(!map.getLayer('mtb-trail')) map.addLayer({id:'mtb-trail',type:'line',source:'mtb',filter:['==',['get','kind'],'trail'],
-    layout:{'line-join':'round','line-cap':'butt','visibility':mtbVis}, paint:{'line-color':mtbColor,'line-width':wMtb,'line-dasharray':[1.6,1.2],'line-opacity':0.95}});
-  if(!map.getLayer('mtb-route')) map.addLayer({id:'mtb-route',type:'line',source:'mtb',filter:['==',['get','kind'],'route'],
-    layout:{'line-join':'round','line-cap':'round','visibility':mtbVis}, paint:{'line-color':mtbColor,'line-width':wMtb,'line-opacity':0.95}});
+  mtbLine('mtb-casing','round',{'line-color':casing,'line-width':wMtbC,'line-opacity':0.7});
+  mtbLine('mtb-trail','butt',{'line-color':mtbColor,'line-width':wMtb,'line-dasharray':[1.6,1.2],'line-opacity':0.95},'trail');
+  mtbLine('mtb-route','round',{'line-color':mtbColor,'line-width':wMtb,'line-opacity':0.95},'route');
 
   // Rail Corridor: the former KTM railway (heritage trail) — a distinct dashed "sleeper" line, above CPN, below the park connectors
   const railColor = getVar('--rail') || (dark ? '#DDD2C0' : '#4A3226');
@@ -396,10 +390,10 @@ function applyFilter(){
 // ---------- data ----------
 fetch('data/pcn.meta.json').then(r=>r.json()).then(m=>{ META=m; buildLegend(); fillStats(); tryFit(); });
 fetch('data/pcn.lines.geojson').then(r=>r.json()).then(g=>{ PCN_FEATURES=g.features; });
-fetch('data/cpn.meta.json').then(r=>r.json()).then(m=>{ CPN_META=m; appendCpnRow(); });
-fetch('data/rail.meta.json').then(r=>r.json()).then(m=>{ RAIL_META=m; appendRailRow(); });
+fetch('data/cpn.meta.json').then(r=>r.json()).then(m=>{ CPN_META=m; appendExtraRow('cpn'); });
+fetch('data/rail.meta.json').then(r=>r.json()).then(m=>{ RAIL_META=m; appendExtraRow('rail'); });
 fetch('data/wx.zones.geojson').then(r=>r.json()).then(z=>{ ZONES=z; refreshWxSource(); }).catch(()=>{});
-fetch('data/parks.meta.json').then(r=>r.json()).then(m=>{ PARKS_META=m; appendParksRow(); }).catch(()=>{});
+fetch('data/parks.meta.json').then(r=>r.json()).then(m=>{ PARKS_META=m; appendExtraRow('parks'); }).catch(()=>{});
 // Offline place index for route search-by-name: named parks & reserves plus MRT/LRT stations,
 // each a {name, lng, lat, kind} record. Parks come from the polygon layer; stations from the
 // prebuilt data/mrt.json (build/build_mrt.py). Both resolve by name (rk:'poi') at pick time.
@@ -427,10 +421,10 @@ function loadPostcodes(){
   }).catch(()=>{ POSTCODES=new Map(); });
   return pcLoading;
 }
-fetch('data/racks.meta.json').then(r=>r.json()).then(m=>{ RACKS_META=m; appendRacksRow(); }).catch(()=>{});
+fetch('data/racks.meta.json').then(r=>r.json()).then(m=>{ RACKS_META=m; appendExtraRow('racks'); }).catch(()=>{});
 fetch('data/racks.points.geojson').then(r=>r.json()).then(g=>{ RACK_FEATURES=g.features; computeNearestRack(); updateRackUI(); }).catch(()=>{});
-fetch('data/closures.meta.json').then(r=>r.json()).then(m=>{ CLOSURES_META=m; appendClosuresRow(); }).catch(()=>{});
-fetch('data/mtb.meta.json').then(r=>r.json()).then(m=>{ MTB_META=m; appendMtbRow(); }).catch(()=>{});
+fetch('data/closures.meta.json').then(r=>r.json()).then(m=>{ CLOSURES_META=m; appendExtraRow('closures'); }).catch(()=>{});
+fetch('data/mtb.meta.json').then(r=>r.json()).then(m=>{ MTB_META=m; appendExtraRow('mtb'); }).catch(()=>{});
 
 function tryFit(){
   if(fitted || !mapLoaded || !META) return;
@@ -557,12 +551,6 @@ function refreshNearestSource(){
 // ---------- weather (NEA 2-hour forecast · data.gov.sg, CORS-open, no key) ----------
 const WX_URL='https://api-open.data.gov.sg/v2/real-time/api/two-hr-forecast';
 const WX_TTL=10*60*1000;   // refetch at most every 10 min
-const WX_ADVICE={
-  storm:'Thundery showers forecast — lightning risk, best not to cycle.',
-  heavy:'Heavy rain forecast — poor visibility, consider waiting it out.',
-  rain:'Showers likely in the next 2 hours — pack a poncho.',
-  haze:'Hazy — check the PSI before a long ride.'
-};
 function wxInfo(f){
   const s=String(f||'');
   if(/thundery/i.test(s))               return {emoji:'⛈️', sev:'storm'};
@@ -876,7 +864,7 @@ function showWxPopup(e){
   const html = wet
     ? `<b>${i.emoji} ${esc(area)}</b><span class="pk">${esc(forecast)}${end?(' · until '+end):' · next 2h'}</span>`
     : `<b>☀️ ${esc(area)}</b><span class="pk">Clear · good to ride${end?(' · until '+end):''}</span>`;
-  new maplibregl.Popup({className:'pcn-popup', closeButton:true, maxWidth:'240px'}).setLngLat(e.lngLat).setHTML(html).addTo(map);
+  pcnPopup(e,html);
 }
 function wxCapUpdate(){ const t=$('wxCapTime'); if(t) t.textContent = wxEndLabel() ? ('until '+wxEndLabel()) : ''; }
 function setWxVis(){
@@ -981,186 +969,58 @@ function buildLegend(){
     row.querySelector('.zoom').addEventListener('click', frame);
     body.appendChild(row);
   });
-  appendRailRow();
-  appendCpnRow();
-  appendMtbRow();
-  appendParksRow();
-  appendRacksRow();
-  appendClosuresRow();
-}
-function appendParksRow(){
-  if(!PARKS_META) return;
-  const body=$('lgBody'); if(!body.children.length) return;   // loops not built yet — called again from buildLegend
-  if(body.querySelector('.lrow-parks')) return;
-  ensureExtrasSep();
-  const sp=$('sheetParks'); if(sp) sp.textContent=PARKS_META.count;
-  const sa=$('sheetParkKm2'); if(sa) sa.textContent=PARKS_META.total_km2.toFixed(1);
-  const row=document.createElement('div'); row.className='lrow lrow-parks';
-  row.innerHTML =
-    `<button class="sw" aria-pressed="true" aria-label="Toggle parks and nature reserves"><i style="background:var(--park)"></i></button>`+
-    `<button class="meta" aria-label="Frame parks"><span class="name">Parks &amp; reserves</span><span class="km">${PARKS_META.total_km2.toFixed(1)} km²</span></button>`+
-    `<button class="zoom" aria-label="Frame parks"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`;
-  row.querySelector('.sw').addEventListener('click', ()=>toggleParks(row));
-  const frame=()=>map.fitBounds(PARKS_META.bounds,{padding:{top:80,bottom:180,left:40,right:40}});
-  row.querySelector('.meta').addEventListener('click', frame);
-  row.querySelector('.zoom').addEventListener('click', frame);
-  insertExtra(row, 'parks');
-}
-function toggleParks(row){
-  parksVisible=!parksVisible;
-  row.classList.toggle('off', !parksVisible);
-  row.querySelector('.sw').setAttribute('aria-pressed', String(parksVisible));
-  setParksVis();
-}
-function setParksVis(){
-  const v = parksVisible ? 'visible' : 'none';
-  ['parks-fill','parks-line'].forEach(id=>{ if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',v); });
-}
-function appendRacksRow(){
-  if(!RACKS_META) return;
-  const body=$('lgBody'); if(!body.children.length) return;
-  if(body.querySelector('.lrow-racks')) return;
-  ensureExtrasSep();
-  const sr=$('sheetRacks'); if(sr) sr.textContent=RACKS_META.count;
-  const ss=$('sheetSpaces'); if(ss) ss.textContent=RACKS_META.spaces.toLocaleString();
-  const row=document.createElement('div'); row.className='lrow lrow-racks';
-  row.innerHTML =
-    `<button class="sw" aria-pressed="true" aria-label="Toggle bike parking"><i class="sw-rack">P</i></button>`+
-    `<button class="meta" aria-label="Frame bike parking"><span class="name">Bike parking</span><span class="km">${RACKS_META.spaces.toLocaleString()} spaces</span></button>`+
-    `<button class="zoom" aria-label="Frame bike parking"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`;
-  row.querySelector('.sw').addEventListener('click', ()=>toggleRacks(row));
-  const frame=()=>map.fitBounds(RACKS_META.bounds,{padding:{top:80,bottom:180,left:40,right:40}});
-  row.querySelector('.meta').addEventListener('click', frame);
-  row.querySelector('.zoom').addEventListener('click', frame);
-  insertExtra(row, 'racks');
-}
-function toggleRacks(row){
-  racksVisible=!racksVisible;
-  row.classList.toggle('off', !racksVisible);
-  row.querySelector('.sw').setAttribute('aria-pressed', String(racksVisible));
-  if(map.getLayer('racks-pt')) map.setLayoutProperty('racks-pt','visibility', racksVisible?'visible':'none');
-  computeNearestRack(); updateRackUI();
-}
-function appendClosuresRow(){
-  if(!CLOSURES_META) return;
-  const body=$('lgBody'); if(!body.children.length) return;
-  if(body.querySelector('.lrow-closures')) return;
-  ensureExtrasSep();
-  const sc=$('sheetClosure'); if(sc) sc.textContent = (CLOSURES_META.active&&CLOSURES_META.active[0]) ? CLOSURES_META.active[0].name : '';
-  const row=document.createElement('div'); row.className='lrow lrow-closures';
-  row.innerHTML =
-    `<button class="sw" aria-pressed="true" aria-label="Toggle cycling diversions"><i style="background:var(--closed)"></i></button>`+
-    `<button class="meta" aria-label="Frame cycling diversions"><span class="name">Diversions</span><span class="km">Bay South</span></button>`+
-    `<button class="zoom" aria-label="Frame cycling diversions"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`;
-  row.querySelector('.sw').addEventListener('click', ()=>toggleClosures(row));
-  const m=CLOSURES_META.marker;
-  const frame=()=>{ if(m) map.easeTo({center:m, zoom:15.2, duration:650}); };
-  row.querySelector('.meta').addEventListener('click', frame);
-  row.querySelector('.zoom').addEventListener('click', frame);
-  insertExtra(row, 'closures');
-}
-function toggleClosures(row){
-  closuresVisible=!closuresVisible;
-  row.classList.toggle('off', !closuresVisible);
-  row.querySelector('.sw').setAttribute('aria-pressed', String(closuresVisible));
-  const v = closuresVisible ? 'visible' : 'none';
-  ['closed-marker','risk-glow'].forEach(id=>{ if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',v); });
+  Object.keys(EXTRAS).forEach(appendExtraRow);
 }
 function ensureExtrasSep(){
   const body=$('lgBody'); if(!body || !body.children.length) return;
   if(!body.querySelector('.lg-sep-x')){ const s=document.createElement('div'); s.className='lg-sep lg-sep-x'; body.appendChild(s); }
 }
-// Each extra layer arrives on its own fetch, so order by rank rather than arrival:
-// Rail Corridor · cycling paths · parks · bike parking · diversions.
-const EXTRA_RANK = {rail:1, cpn:2, mtb:3, parks:4, racks:5, closures:6};
-function insertExtra(row, key){
-  const body=$('lgBody'); const rank=EXTRA_RANK[key];
-  row.dataset.rank=rank;
+const setText=(id,t)=>{ const e=$(id); if(e) e.textContent=t; };
+const FRAME_PAD={padding:{top:80,bottom:180,left:40,right:40}};
+// Extra (non-loop) layers share one legend row: a pressed/unpressed swatch toggle plus two "frame"
+// buttons. on() flips that layer's visibility flag (addLayers reads the same flags) and returns it.
+// Each layer's meta arrives on its own fetch, so rows sit by rank, not arrival: Rail Corridor ·
+// cycling paths · mountain-bike trails · parks · bike parking · diversions.
+const EXTRAS={
+  rail:{meta:()=>RAIL_META, on:()=>railVisible=!railVisible, label:'Rail Corridor', name:'Rail Corridor', c:'rail',
+    // just the distance — the 6.7 km closure is carried by the dashed style, the tap popup and the
+    // About sheet, and a second fact here wraps the 188px phone panel onto two lines
+    val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetRailKm',m.total_km.toFixed(1)), ids:['rail-casing','rail-open','rail-closed']},
+  cpn:{meta:()=>CPN_META, on:()=>cpnVisible=!cpnVisible, label:'cycling paths', name:'Cycling paths', c:'cpn',
+    val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetCpnKm',m.total_km.toFixed(1)), ids:['cpn-line','cpn-casing','rideable-line','rideable-casing']},
+  mtb:{meta:()=>MTB_META, on:()=>mtbVisible=!mtbVisible, label:'mountain bike trails', name:'Mountain-bike trails', c:'mtb',
+    val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetMtbKm',m.total_km.toFixed(1)), ids:['mtb-casing','mtb-trail','mtb-route']},
+  parks:{meta:()=>PARKS_META, on:()=>parksVisible=!parksVisible, label:'parks and nature reserves', frame:'parks', name:'Parks &amp; reserves', c:'park',
+    val:m=>m.total_km2.toFixed(1)+' km²', sheet:m=>{ setText('sheetParks',m.count); setText('sheetParkKm2',m.total_km2.toFixed(1)); }, ids:['parks-fill','parks-line']},
+  racks:{meta:()=>RACKS_META, on:()=>racksVisible=!racksVisible, label:'bike parking', name:'Bike parking',
+    val:m=>m.spaces.toLocaleString()+' spaces', sheet:m=>{ setText('sheetRacks',m.count); setText('sheetSpaces',m.spaces.toLocaleString()); }, ids:['racks-pt'],
+    after:()=>{ computeNearestRack(); updateRackUI(); }},
+  closures:{meta:()=>CLOSURES_META, on:()=>closuresVisible=!closuresVisible, label:'cycling diversions', name:'Diversions', c:'closed',
+    val:()=>'Bay South', sheet:m=>setText('sheetClosure',(m.active&&m.active[0])?m.active[0].name:''), ids:['closed-marker','risk-glow'],
+    go:m=>{ if(m.marker) map.easeTo({center:m.marker, zoom:15.2, duration:650}); }}
+};
+function appendExtraRow(key){
+  const x=EXTRAS[key], m=x.meta(); if(!m) return;
+  const body=$('lgBody'); if(!body.children.length) return;   // loops not built yet — called again from buildLegend
+  if(body.querySelector('.lrow-'+key)) return;                // already added
+  ensureExtrasSep(); x.sheet(m);
+  const fr='aria-label="Frame '+(x.frame||x.label)+'"', row=document.createElement('div'); row.className='lrow lrow-'+key;
+  row.innerHTML =
+    `<button class="sw" aria-pressed="true" aria-label="Toggle ${x.label}">${x.c?`<i style="background:var(--${x.c})"></i>`:'<i class="sw-rack">P</i>'}</button>`+
+    `<button class="meta" ${fr}><span class="name">${x.name}</span><span class="km">${x.val(m)}</span></button>`+
+    `<button class="zoom" ${fr}><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`;
+  const sw=row.querySelector('.sw');
+  sw.addEventListener('click', ()=>{
+    const on=x.on(); row.classList.toggle('off', !on); sw.setAttribute('aria-pressed', String(on));
+    x.ids.forEach(id=>{ if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',on?'visible':'none'); });
+    if(x.after) x.after();
+  });
+  const frame=()=>x.go ? x.go(m) : map.fitBounds(m.bounds,FRAME_PAD);
+  row.querySelector('.meta').addEventListener('click', frame);
+  row.querySelector('.zoom').addEventListener('click', frame);
+  const rank=Object.keys(EXTRAS).indexOf(key)+1; row.dataset.rank=rank;
   const after=[...body.querySelectorAll('.lrow[data-rank]')].find(r=>Number(r.dataset.rank)>rank);
   if(after) body.insertBefore(row, after); else body.appendChild(row);
-}
-function appendRailRow(){
-  if(!RAIL_META) return;
-  const body=$('lgBody'); if(!body.children.length) return;   // loops not built yet — called again from buildLegend
-  if(body.querySelector('.lrow-rail')) return;                // already added
-  ensureExtrasSep();
-  const sk=$('sheetRailKm'); if(sk) sk.textContent=RAIL_META.total_km.toFixed(1);
-  const row=document.createElement('div'); row.className='lrow lrow-rail';
-  // just the distance — the 6.7 km closure is carried by the dashed style, the tap popup and the
-  // About sheet, and a second fact here wraps the 188px phone panel onto two lines
-  row.innerHTML =
-    `<button class="sw" aria-pressed="true" aria-label="Toggle Rail Corridor"><i style="background:var(--rail)"></i></button>`+
-    `<button class="meta" aria-label="Frame Rail Corridor"><span class="name">Rail Corridor</span><span class="km">${RAIL_META.total_km.toFixed(1)} km</span></button>`+
-    `<button class="zoom" aria-label="Frame Rail Corridor"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`;
-  row.querySelector('.sw').addEventListener('click', ()=>toggleRail(row));
-  const frame=()=>map.fitBounds(RAIL_META.bounds,{padding:{top:80,bottom:180,left:40,right:40}});
-  row.querySelector('.meta').addEventListener('click', frame);
-  row.querySelector('.zoom').addEventListener('click', frame);
-  insertExtra(row, 'rail');
-}
-function toggleRail(row){
-  railVisible=!railVisible;
-  row.classList.toggle('off', !railVisible);
-  row.querySelector('.sw').setAttribute('aria-pressed', String(railVisible));
-  setRailVis();
-}
-function setRailVis(){
-  const v = railVisible ? 'visible' : 'none';
-  ['rail-casing','rail-open','rail-closed'].forEach(id=>{ if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',v); });
-}
-function appendCpnRow(){
-  if(!CPN_META) return;
-  const body=$('lgBody'); if(!body.children.length) return;   // loops not built yet — will be called again from buildLegend
-  if(body.querySelector('.lrow-cpn')) return;                 // already added
-  const sk=$('sheetCpnKm'); if(sk) sk.textContent=CPN_META.total_km.toFixed(1);
-  ensureExtrasSep();
-  const row=document.createElement('div'); row.className='lrow lrow-cpn';
-  row.innerHTML =
-    `<button class="sw" aria-pressed="true" aria-label="Toggle cycling paths"><i style="background:var(--cpn)"></i></button>`+
-    `<button class="meta" aria-label="Frame cycling paths"><span class="name">Cycling paths</span><span class="km">${CPN_META.total_km.toFixed(1)} km</span></button>`+
-    `<button class="zoom" aria-label="Frame cycling paths"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`;
-  row.querySelector('.sw').addEventListener('click', ()=>toggleCpn(row));
-  const frame=()=>map.fitBounds(CPN_META.bounds,{padding:{top:80,bottom:180,left:40,right:40}});
-  row.querySelector('.meta').addEventListener('click', frame);
-  row.querySelector('.zoom').addEventListener('click', frame);
-  insertExtra(row, 'cpn');
-}
-function toggleCpn(row){
-  cpnVisible=!cpnVisible;
-  row.classList.toggle('off', !cpnVisible);
-  row.querySelector('.sw').setAttribute('aria-pressed', String(cpnVisible));
-  setCpnVis();
-}
-function setCpnVis(){
-  const v = cpnVisible ? 'visible' : 'none';
-  for(const id of ['cpn-line','cpn-casing','rideable-line','rideable-casing']) if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',v);
-}
-function appendMtbRow(){
-  if(!MTB_META) return;
-  const body=$('lgBody'); if(!body.children.length) return;   // loops not built yet — called again from buildLegend
-  if(body.querySelector('.lrow-mtb')) return;                  // already added
-  ensureExtrasSep();
-  const sk=$('sheetMtbKm'); if(sk) sk.textContent=MTB_META.total_km.toFixed(1);
-  const row=document.createElement('div'); row.className='lrow lrow-mtb';
-  row.innerHTML =
-    `<button class="sw" aria-pressed="true" aria-label="Toggle mountain bike trails"><i style="background:var(--mtb)"></i></button>`+
-    `<button class="meta" aria-label="Frame mountain bike trails"><span class="name">Mountain-bike trails</span><span class="km">${MTB_META.total_km.toFixed(1)} km</span></button>`+
-    `<button class="zoom" aria-label="Frame mountain bike trails"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></button>`;
-  row.querySelector('.sw').addEventListener('click', ()=>toggleMtb(row));
-  const frame=()=>map.fitBounds(MTB_META.bounds,{padding:{top:80,bottom:180,left:40,right:40}});
-  row.querySelector('.meta').addEventListener('click', frame);
-  row.querySelector('.zoom').addEventListener('click', frame);
-  insertExtra(row, 'mtb');
-}
-function toggleMtb(row){
-  mtbVisible=!mtbVisible;
-  row.classList.toggle('off', !mtbVisible);
-  row.querySelector('.sw').setAttribute('aria-pressed', String(mtbVisible));
-  setMtbVis();
-}
-function setMtbVis(){
-  const v = mtbVisible ? 'visible' : 'none';
-  ['mtb-casing','mtb-trail','mtb-route'].forEach(id=>{ if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',v); });
 }
 function toggleLoop(i,row){
   hidden.has(i) ? hidden.delete(i) : hidden.add(i);
@@ -1440,164 +1300,78 @@ function onEndpointDragged(which,ll){
   if(routeStart && routeEnd) computeRoute();   // both ends set → recompute in place
 }
 function clearRoutePoints(){ if(mkStart){mkStart.remove();mkStart=null;} if(mkEnd){mkEnd.remove();mkEnd=null;} routeStart=null; routeEnd=null; clearVias(); }
-// A route still needs a point while the start, any added stop, or the destination is unset — that's
-// when a map tap should drop a pin (start → each stop in turn → destination) rather than identify a feature.
-function routeNeedsPoint(){ return !routeStart || routeVias.some(v=>!v.ll) || !routeEnd; }
-function handleRouteClick(ll){   // map taps fill start first, then each empty stop in order, then destination
-  if(!routeStart){ setPoint('start',ll); setFromLabel('Dropped pin'); hideResults('rtFromResults'); updateFieldStates(); updateMapHint(); updateRtControls(); return; }
-  const empty=routeVias.findIndex(v=>!v.ll);
-  if(empty>=0){ setViaPoint(empty, ll, 'Dropped pin', null); return; }
-  if(!routeEnd){ routeEndName='Dropped pin'; routeEndRef=null; setPoint('end',ll); const ts=$('rtSearch'); if(ts) ts.value='Dropped pin'; hideResults('rtResults'); updateFieldStates(); computeRoute(); }
+function handleRouteClick(ll){   // map taps fill start first, then destination — enforcing the start→destination order
+  if(!routeStart){ setPoint('start',ll); setFromLabel('Dropped pin'); hideResults('rtFromResults'); updateFieldStates(); updateMapHint(); updateRtControls(); }
+  else if(!routeEnd){ routeEndName='Dropped pin'; routeEndRef=null; setPoint('end',ll); $('rtSearch').value='Dropped pin'; hideResults('rtResults'); updateFieldStates(); computeRoute(); }
 }
-// ---------- multi-stop stops ----------
-function filledVias(){ return routeVias.filter(v=>v.ll); }
-function viaMarkerEl(n){ const el=document.createElement('div'); el.className='via-pin'; el.textContent=String(n); return el; }
-function renumberViaMarkers(){ let n=0; for(const v of routeVias){ if(v.ll){ n++; if(v.marker) v.marker.getElement().textContent=String(n); } } }
-function attachViaMarker(v){
-  if(!v.ll || v.marker) return;
-  const m=new maplibregl.Marker({element:viaMarkerEl(0), draggable:true, anchor:'center'}).setLngLat(v.ll).addTo(map);
-  m.getElement().setAttribute('role','img'); m.getElement().setAttribute('aria-label','Route stop marker — drag to move');
-  m.on('dragend', ()=>{ const p=m.getLngLat(); v.ll=[p.lng,p.lat]; v.reached=false; if(routeStart&&routeEnd) computeRoute(); });
-  v.marker=m;
-}
-function setViaPoint(i, ll, name, ref){
-  const v=routeVias[i]; if(!v) return;
-  v.ll=ll; v.name=name||'Dropped pin'; v.ref=ref||null; v.reached=false;
-  if(v.marker) v.marker.setLngLat(ll); else attachViaMarker(v);
-  renumberViaMarkers(); renderVias();
-  if(routeStart&&routeEnd) computeRoute();
-}
-// "Add stop" extends the trip: the current destination becomes the last stop, and the destination
-// field clears so the next place you set becomes the new final destination — start → …stops… → dest.
-function addStop(){
-  if(routeVias.length>=MAX_VIAS){ toast('Up to '+MAX_VIAS+' stops'); return; }
-  if(!routeEnd){ toast('Set a destination first, then add a stop after it'); return; }
-  const v={ll:routeEnd, name:routeEndName||'Dropped pin', ref:routeEndRef, marker:null, reached:false};
+// ---------- multi-stop ----------
+// "Add stop" extends the trip: the destination becomes the last stop and the destination field
+// clears, so the next place you set is the new final destination — start → …stops… → destination.
+function addStop(e){
+  if(navActive || !routeEnd || routeVias.length>=MAX_VIAS) return;
+  const v={ll:routeEnd, name:routeEndName||'Dropped pin'};
+  const el=document.createElement('div'); el.className='via-pin'; el.setAttribute('role','img');
+  v.marker=new maplibregl.Marker({element:el, draggable:true}).setLngLat(v.ll).addTo(map);
+  v.marker.on('dragend', ()=>{ const p=v.marker.getLngLat(); setVia(routeVias.indexOf(v), [p.lng,p.lat], 'Dropped pin'); });
   if(mkEnd){ mkEnd.remove(); mkEnd=null; }
-  routeVias.push(v); attachViaMarker(v); renumberViaMarkers();
-  routeEnd=null; routeEndName=null; routeEndRef=null; const ts=$('rtSearch'); if(ts) ts.value='';
-  renderVias(); updateFieldStates(); updateRtControls();
-  if(ts) ts.focus();
+  routeVias.push(v); routeEnd=null; routeEndName=null; routeEndRef=null; $('rtSearch').value='';
+  routeResult=null; routeOptions=null; refreshRouteSource(); hideOptions();   // no stale route (or GO) while the new destination is unset
+  renderVias(); renderChips(); updateFieldStates(); updateRtControls();
   rtHint('Set the new destination — search, tap the map, or pick a saved place.');
+  if(e && e.detail===0) $('rtSearch').focus();   // keyboard: the button just hid, so carry focus on (taps keep the map in view)
 }
+function setVia(i, ll, name){ const v=routeVias[i]; if(!v) return; v.ll=ll; v.name=name; v.marker.setLngLat(ll); renderVias(); computeRoute(); }
 function removeVia(i){
-  const v=routeVias[i]; if(!v) return;
-  if(v.marker) v.marker.remove();
-  routeVias.splice(i,1);
-  renumberViaMarkers(); renderVias(); updateRtControls();
-  if(routeStart&&routeEnd) computeRoute();
+  const v=routeVias.splice(i,1)[0]; if(!v) return;
+  v.marker.remove(); renderVias(); updateRtControls(); computeRoute();
+  const rows=$('rtVias').querySelectorAll('.rt-via-del');
+  (rows[Math.min(i,rows.length-1)] || ($('rtAddStop').hidden ? $('rtSearch') : $('rtAddStop'))).focus();
 }
 function moveVia(i,dir){
   const j=i+dir; if(j<0||j>=routeVias.length) return;
-  const t=routeVias[i]; routeVias[i]=routeVias[j]; routeVias[j]=t;
-  renumberViaMarkers(); renderVias();
-  if(filledVias().length && routeStart&&routeEnd) computeRoute();
+  [routeVias[i],routeVias[j]]=[routeVias[j],routeVias[i]];
+  renderVias(); computeRoute();
+  const b=$('rtVias').querySelectorAll('.rt-via')[j].querySelectorAll('.rt-via-move');
+  (b[dir>0?1:0].disabled ? b[dir>0?0:1] : b[dir>0?1:0]).focus();   // keep focus on the moved stop
 }
-function clearVias(){ for(const v of routeVias){ if(v.marker) v.marker.remove(); } routeVias=[]; renderVias(); }
+function clearVias(){ routeVias.forEach(v=>v.marker.remove()); routeVias=[]; renderVias(); }
+const VIA_BTN=(cls,dir,label,d,off)=>`<button class="rt-via-${cls}" type="button" data-dir="${dir}" aria-label="${label}"${off?' disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`;
 function renderVias(){
-  const box=$('rtVias'); if(!box) return;
-  box.innerHTML='';
+  const box=$('rtVias'); if(!box) return; box.textContent='';
   routeVias.forEach((v,i)=>{
-    const n=filledVias().indexOf(v); const label=(n>=0?n+1:filledVias().length+1);
+    const n=i+1, pin=v.marker.getElement();
+    pin.textContent=n; pin.setAttribute('aria-label','Stop '+n+' marker — drag to move');
     const row=document.createElement('div'); row.className='rt-row rt-via'; row.dataset.vi=i;
-    row.innerHTML =
-      `<span class="rt-node rt-node-via" aria-hidden="true">${label}</span>`+
-      `<input class="rt-input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Stop ${label}" aria-label="Stop ${label}: search a park, MRT or postcode, or tap the map">`+
-      `<button class="rt-via-move" data-dir="-1" type="button" aria-label="Move stop earlier"${i===0?' disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>`+
-      `<button class="rt-via-move" data-dir="1" type="button" aria-label="Move stop later"${i===routeVias.length-1?' disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>`+
-      `<button class="rt-via-del" type="button" aria-label="Remove stop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
-    const inp=row.querySelector('.rt-input'); inp.value=v.name||'';
-    box.appendChild(row);
-    const res=document.createElement('div'); res.className='rt-results rt-via-results'; res.hidden=true; box.appendChild(res);
+    row.innerHTML=`<span class="rt-node rt-node-via" aria-hidden="true">${n}</span><input class="rt-input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Stop ${n}" aria-label="Stop ${n}: search a park, MRT station or postcode">`+
+      VIA_BTN('move',-1,'Move stop '+n+' earlier','M6 15l6-6 6 6',!i)+VIA_BTN('move',1,'Move stop '+n+' later','M6 9l6 6 6-6',n===routeVias.length)+VIA_BTN('del',0,'Remove stop '+n,'M6 6l12 12M18 6L6 18');
+    row.querySelector('input').value=v.name;
+    const res=document.createElement('div'); res.className='rt-results'; res.hidden=true;
+    box.append(row,res);
   });
 }
-function runViaSearch(row){
-  const inp=row.querySelector('.rt-input'), resBox=row.nextElementSibling;
-  const raw=inp.value.trim(), pc=raw.replace(/\s+/g,''), res=searchHits(raw);
-  renderResults(resBox, res, raw);
-  if(res.loading) loadPostcodes().then(()=>{ if(document.body.contains(inp) && inp.value.trim().replace(/\s+/g,'')===pc) runViaSearch(row); });
+// Router labels each join "Stop k"; give every stop its rider-facing number and name (kept on a reroute).
+function nameStops(list, st){
+  for(const {route:r} of list) if(r.stops){ let k=0;
+    r.stops.forEach((s,i)=>Object.assign(s, st[i]));
+    for(const d of r.directions) if(d.type==='waypoint'){ const s=st[k++]; d.text='Stop '+s.n+' · '+s.name; } }
 }
 function computeRoute(){
   if(!routeStart||!routeEnd) return;
   ensureGraph().then(ok=>{
     if(!ok) return;
-    const vias=filledVias();
-    const fail=()=>{ routeOptions=null; routeResult=null;
-      const sN=Router.nearestNode(routeStart), eN=Router.nearestNode(routeEnd);
-      const tooFar = !sN || !eN || sN.dist>Router.MAX_SNAP || eN.dist>Router.MAX_SNAP;
-      toast(tooFar ? 'No cycling path near there — move a pin closer to a route' : 'No route found through those points');
-      hideOptions(); refreshRouteSource(); updateRtControls(); };
-    if(!vias.length){
-      const list=Router.routeThree(routeStart,routeEnd);
-      if(!list){ fail(); return; }
-      routeOptions=list; renderRoutes(list); selectRoute('best', true); setDock(false); ping('route-planned'); markActive();
-      if(routeEndRef) addRecent(routeEndRef);
-    } else {
-      const wp=[{ll:routeStart}, ...vias.map(v=>({ll:v.ll, name:v.name, via:v})), {ll:routeEnd, name:routeEndName}];
-      const opts=stitchOptions(wp);
-      if(!opts){ fail(); return; }
-      routeOptions=multiOptions(opts);
-      renderRoutes(routeOptions); selectRoute('best', true); setDock(false); ping('route-planned'); markActive();
+    // One Router call per plan, stops or not — so a multi-stop plan pings / marks active once, never per leg.
+    const list=Router.routeThree(routeStart,routeEnd,routeVias.map(v=>v.ll));
+    if(!list){
+      routeOptions=null; routeResult=null;
+      const tooFar=[routeStart,routeEnd,...routeVias.map(v=>v.ll)].some(p=>{ const n=Router.nearestNode(p); return !n || n.dist>Router.MAX_SNAP; });
+      toast(tooFar ? 'No cycling path near there — tap closer to a route' : 'No route found between those points');
+      hideOptions(); refreshRouteSource(); updateRtControls(); return;
     }
+    nameStops(list, routeVias.map((v,i)=>({n:i+1, name:v.name})));
+    routeOptions=list; renderRoutes(list); selectRoute('best', true); setDock(false); ping('route-planned'); markActive();
+    if(routeEndRef) addRecent(routeEndRef);
     if(routeResult && routeResult.hasCarWay) toast('Heads up: this route uses roads — wear a helmet (required on Singapore roads).');
   });
-}
-// Candidate routes for one leg over the non-cycling-penalty sweep (same sweep routeThree uses).
-function legCandidates(a,b){
-  const mults=[0.4,0.7,1,1.6,2.6,4,7,12], cands=[];
-  for(const m of mults){ const r=Router.route(a,b,{ncm:m}); if(r&&r.meters>0){ r.cyclingPct=r.cyclingMeters/r.meters; cands.push(r); } }
-  if(!cands.length){ const r0=Router.route(a,b); if(r0&&r0.meters>0){ r0.cyclingPct=r0.cyclingMeters/r0.meters; cands.push(r0); } }
-  return cands;
-}
-const pickBest=cs=>cs.reduce((a,c)=> (c.cyclingPct>a.cyclingPct+1e-4 || (Math.abs(c.cyclingPct-a.cyclingPct)<=1e-4 && c.meters<a.meters)) ? c : a);
-const pickFast=cs=>cs.reduce((a,c)=> c.meters<a.meters-1e-3 ? c : a);
-function pickBal(cs){ let b=null; for(const c of cs){ if(c.cyclingPct>=0.70 && (!b||c.meters<b.meters)) b=c; } return b||pickBest(cs); }
-// Concatenate one chosen route per leg into a single routeResult: joined geometry/segments, summed
-// metrics, and directions with a "Stop N" marker at each via.
-function stitchLegs(wp, legR){
-  const coords=[], legs=[], stops=[]; let dirs=[];
-  let meters=0,pcnMeters=0,cyclingMeters=0,roadMeters=0,footMeters=0,quietRoadMeters=0,busyRoadMeters=0,hasCarWay=false;
-  for(let li=0; li<legR.length; li++){
-    const r=legR[li];
-    for(let k=(li?1:0);k<r.coords.length;k++) coords.push(r.coords[k].slice());
-    for(const seg of r.legs){
-      if(legs.length && legs[legs.length-1].kind===seg.kind){ const cur=legs[legs.length-1].coords; for(let k=1;k<seg.coords.length;k++) cur.push(seg.coords[k].slice()); }
-      else legs.push({kind:seg.kind, coords:seg.coords.map(c=>c.slice())});
-    }
-    meters+=r.meters; pcnMeters+=r.pcnMeters; cyclingMeters+=r.cyclingMeters; roadMeters+=r.roadMeters;
-    footMeters+=r.footMeters; quietRoadMeters+=r.quietRoadMeters; busyRoadMeters+=r.busyRoadMeters; hasCarWay=hasCarWay||r.hasCarWay;
-    const legDirs=r.directions.slice();
-    if(li>0 && legDirs.length && legDirs[0].type==='start') legDirs.shift();
-    if(li<legR.length-1 && legDirs.length && legDirs[legDirs.length-1].type==='arrive') legDirs.pop();
-    dirs=dirs.concat(legDirs);
-    if(li<legR.length-1){
-      const w=wp[li+1], nm=w.name||'Stop '+(li+1);
-      dirs.push({type:'waypoint', text:'Stop '+(li+1)+' · '+nm, meters:0});
-      stops.push({at:coords.length-1, ll:w.ll, index:li+1, name:w.name||'', via:w.via||null});
-    }
-  }
-  const cyclingPct=meters?cyclingMeters/meters:0;
-  return {coords, legs, meters, pcnMeters, cyclingMeters, roadMeters, footMeters, quietRoadMeters, busyRoadMeters,
-    cyclingPct, hasCarWay, directions:dirs, stops, multi:true, ok:true};
-}
-// Three whole-trip options — the SAME preference applied to EVERY leg (no per-stop choosing). One
-// candidate sweep per leg (same cost as before), three picks derived from it: best / balanced / fastest.
-function stitchOptions(wp){
-  const legCands=[];
-  for(let i=1;i<wp.length;i++){ const cs=legCandidates(wp[i-1].ll, wp[i].ll); if(!cs.length) return null; legCands.push(cs); }
-  const combine=pick=>stitchLegs(wp, legCands.map(pick));
-  return {best:combine(pickBest), balanced:combine(pickBal), fastest:combine(pickFast)};
-}
-// Deduped, gated option list (mirrors router.js routeThree): Best always; Balanced only if it differs;
-// Fastest only if it saves > max(200 m, 8%) over Best — no near-identical alternatives.
-function multiOptions(o){
-  const same=(a,b)=> !!a&&!!b&&Math.abs(a.meters-b.meters)<40 && Math.abs(a.cyclingPct-b.cyclingPct)<0.02;
-  const out=[{key:'best', label:'Best coverage', route:o.best}];
-  if(o.balanced && !same(o.balanced,o.best)) out.push({key:'balanced', label:'Balanced', route:o.balanced});
-  const fastSaving=o.best.meters-o.fastest.meters;
-  if(fastSaving>Math.max(200,o.best.meters*0.08) && !same(o.fastest,o.best) && !out.some(x=>same(x.route,o.fastest)))
-    out.push({key:'fastest', label:'Fastest', route:o.fastest});
-  return out;
 }
 function fmtMin(m){ m=Math.max(1,Math.round(m)); return m<60 ? m+' min' : Math.floor(m/60)+'h '+(m%60)+'m'; }
 function fmtDist(m){ return m<1000 ? Math.round(m)+' m' : (m/1000).toFixed(1)+' km'; }
@@ -1670,12 +1444,8 @@ function renderDirs(dirs){
 function updateRtControls(){
   $('rtActionBar').hidden = !routeResult;
   $('rtClrBtn').hidden = !(routeStart||routeEnd||routeVias.length);
-  // Swap only makes sense for a plain start↔destination trip; a multi-stop trip hides it.
-  $('rtSwapBtn').hidden = !(routeStart&&routeEnd) || filledVias().length>0;
-  // "Add stop" appears only once a destination exists — it turns that destination into a stop and
-  // opens a fresh destination for the next point you set.
-  const add=$('rtAddStop');
-  if(add){ add.hidden = navActive || !routeEnd || routeVias.length>=MAX_VIAS; }
+  $('rtSwapBtn').hidden = !(routeStart&&routeEnd) || routeVias.length>0;   // swap is for a plain two-point trip
+  $('rtAddStop').hidden = navActive || !routeEnd || routeVias.length>=MAX_VIAS;   // needs a destination to turn into a stop
   if(!routeResult) closeMenu();
   setDockH();   // control set changed → keep FABs/peek synced
 }
@@ -1758,32 +1528,24 @@ function liveGuidance(){
   const proj=projectOnRoute([user.lng,user.lat], coords);
   if(proj.dist>45){ if(++offRouteCount>=3){ offRouteCount=0; navReroute(); } else setNavBanner('Off route','head back to the highlighted line'); return; }
   offRouteCount=0;
-  // Multi-stop: call out each stop as you reach it (and mark it done so a reroute skips it).
-  if(routeResult.stops) for(const s of routeResult.stops){ if(!s.reached){ const d=haversine(user.lat,user.lng,s.ll[1],s.ll[0]);
-    if(d<35){ s.reached=true; if(s.via) s.via.reached=true; toast('Stop '+s.index+(s.name?' · '+s.name:'')+' reached — carry on'); } } }
-  const end=coords[coords.length-1], dEnd=haversine(user.lat,user.lng,end[1],end[0]);
-  if(dEnd<30){ setNavBanner('You’ve arrived 🎉',''); navActive=false; const b=$('rtGoBtn'); if(b) b.innerHTML=GO_HTML; return; }
+  // Multi-stop: stops tick off in order and the trip only arrives after the last one (a loop ride
+  // starts at its destination); a reroute skips reached stops.
+  const st=routeResult.stops||[], nx=st.find(s=>!s.reached);
+  if(nx && haversine(user.lat,user.lng,nx.ll[1],nx.ll[0])<35){ nx.reached=true; toast('Stop '+nx.n+' · '+nx.name+' reached — carry on'); }
+  const pend=st.find(s=>!s.reached), end=pend?pend.ll:coords[coords.length-1], dEnd=haversine(user.lat,user.lng,end[1],end[0]);
+  if(!pend && dEnd<30){ setNavBanner('You’ve arrived 🎉',''); navActive=false; const b=$('rtGoBtn'); if(b) b.innerHTML=GO_HTML; return; }
   announceCrossing(proj);   // heads-up when a bridge/underpass is coming up ahead on this route
   const nt=nextTurn(coords, proj);
   if(nt && nt.dist<dEnd+50) setNavBanner(nt.text,'in '+Math.round(nt.dist)+' m');
-  else setNavBanner('Continue',Math.round(dEnd)+' m to go');
+  else setNavBanner('Continue',Math.round(dEnd)+' m to '+(pend?'Stop '+pend.n:'go'));
 }
 function navReroute(){
   if(!routeEnd || !user) return;
   toast('Off route — rerouting');
   ensureGraph().then(ok=>{ if(!ok) return;
-    const remaining=routeVias.filter(v=>v.ll && !v.reached);   // multi-stop: reroute through the stops still ahead
-    if(remaining.length){
-      const wp=[{ll:[user.lng,user.lat]}, ...remaining.map(v=>({ll:v.ll,name:v.name,via:v})), {ll:routeEnd,name:routeEndName}];
-      const opts=stitchOptions(wp); if(!opts) return;
-      const list=multiOptions(opts);
-      routeStart=[user.lng,user.lat]; routeOptions=list;
-      const o=list.find(x=>x.key===routeSel)||list[0]; routeSel=o.key; routeResult=o.route;   // keep the rider's chosen profile
-      routeResult.stops.forEach(s=>{ s.reached=false; });
-      refreshRouteSource(); renderDirs(routeResult.directions); renderRouteCrossings(); updateRtControls(); setNavArrows(navStage===2);
-      return;
-    }
-    const list=Router.routeThree([user.lng,user.lat], routeEnd); if(!list) return;
+    const left=((routeResult&&routeResult.stops)||[]).filter(s=>!s.reached);   // multi-stop: through the stops still ahead
+    const list=Router.routeThree([user.lng,user.lat], routeEnd, left.map(s=>s.ll)); if(!list) return;
+    nameStops(list, left.map(s=>({n:s.n, name:s.name})));
     routeStart=[user.lng,user.lat]; routeOptions=list;
     const o=list.find(x=>x.key===routeSel)||list[0]; routeSel=o.key; routeResult=o.route;
     refreshRouteSource(); renderDirs(routeResult.directions); updateRtControls(); setNavArrows(navStage===2);
@@ -1795,13 +1557,13 @@ function updateFabStack(){ const f=$('fabStack'); if(f) f.classList.toggle('ridi
 function startNav(){
   if(!routeResult) return;
   navActive=true; offRouteCount=0; routeCross.forEach(c=>c.announced=false); updateFabStack(); updateCrossVisibility();   // GO always shows the crossings
-  if(routeResult.stops) routeResult.stops.forEach(s=>{ s.reached=false; });   // multi-stop: re-arm the stop callouts
+  (routeResult.stops||[]).forEach(s=>{ s.reached=false; }); updateRtControls();   // re-arm stop callouts; hide Add stop while riding
   if(!headingMode) enterHeading(true);   // GO auto-activates facing-direction: compass follow + heading arrow
   closeMenu(); setDock(true);                                      // fold the planner so the map + turn banner lead
   $('rtGoBtn').textContent='End ride';
   setNavBanner('Starting…',''); toast('Navigation on — map faces your heading'); if(user) liveGuidance();
 }
-function stopNav(){ navActive=false; updateFabStack(); updateCrossVisibility(); if(headingMode) exitHeading(true); const b=$('rtGoBtn'); if(b) b.innerHTML=GO_HTML; const el=$('navBanner'); if(el) el.hidden=true; if(routeMode) setDock(false); }
+function stopNav(){ navActive=false; updateFabStack(); updateRtControls(); updateCrossVisibility(); if(headingMode) exitHeading(true); const b=$('rtGoBtn'); if(b) b.innerHTML=GO_HTML; const el=$('navBanner'); if(el) el.hidden=true; if(routeMode) setDock(false); }
 $('rtGoBtn').addEventListener('click', ()=> navActive?stopNav():startNav());
 // One search over the offline indexes — parks, MRT/LRT stations and 6-digit postcodes — shared by
 // the From and To fields. Scope is stated in the UI (#rtScope) so nothing feels silently missing.
@@ -1872,16 +1634,18 @@ $('rtSwapBtn').addEventListener('click', ()=>{
   routeEndName=fromVal||'Start point'; routeEndRef=endRef&&endRef.name===fromVal?endRef:null; // keep the ref only if it still names the destination
   updateFieldStates(); computeRoute();
 });
-// Multi-stop: add stops between start and destination; each via row searches / taps / reorders / removes.
+// Multi-stop: each stop row searches (like the other fields), reorders or removes.
 $('rtAddStop').addEventListener('click', addStop);
-$('rtVias').addEventListener('input', e=>{ const inp=e.target.closest('.rt-input'); if(inp){ const row=inp.closest('.rt-via'); if(row) runViaSearch(row); } });
+$('rtVias').addEventListener('input', e=>{ const inp=e.target.closest('.rt-input'); if(!inp) return;
+  const res=inp.parentNode.nextElementSibling, raw=inp.value.trim(), pc=raw.replace(/\s+/g,''), r=searchHits(raw);
+  renderResults(res, r, raw);
+  if(r.loading) loadPostcodes().then(()=>{ if(inp.isConnected && inp.value.trim().replace(/\s+/g,'')===pc) inp.dispatchEvent(new Event('input',{bubbles:true})); });
+});
 $('rtVias').addEventListener('click', e=>{
-  const resBtn=e.target.closest('.rt-result');
-  if(resBtn){ const box=resBtn.closest('.rt-via-results'); const row=box&&box.previousElementSibling;
-    if(row){ const p=(box._hits||[])[+resBtn.dataset.i]; if(p) setViaPoint(+row.dataset.vi,[p.lng,p.lat],p.name,{rk:p.rk,rv:p.rv}); } return; }
-  const row=e.target.closest('.rt-via'); if(!row) return; const vi=+row.dataset.vi;
-  const mv=e.target.closest('.rt-via-move'); if(mv){ moveVia(vi, +mv.dataset.dir); return; }
-  if(e.target.closest('.rt-via-del')) removeVia(vi);
+  const t=e.target, hit=t.closest('.rt-result'), row=(hit?hit.parentNode.previousElementSibling:t.closest('.rt-via')), i=row?+row.dataset.vi:-1;
+  if(hit){ const p=(hit.parentNode._hits||[])[+hit.dataset.i]; if(p) setVia(i,[p.lng,p.lat],p.name); }
+  else if(t.closest('.rt-via-move')) moveVia(i, +t.closest('.rt-via-move').dataset.dir);
+  else if(t.closest('.rt-via-del')) removeVia(i);
 });
 $('rtMoreBtn').addEventListener('click', ()=>{ const m=$('rtMenu'); const open=m.hidden; m.hidden=!open; $('rtMoreBtn').setAttribute('aria-expanded', String(open)); if(open) setDockH(); });
 $('rtSaveBtn').addEventListener('click', ()=>{

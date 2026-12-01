@@ -26,6 +26,28 @@ test('initial responsive application and route state meet automated WCAG 2.2 AA 
   await expectNoViolations(page, 'route directions');
 });
 
+test('multi-stop planner rows meet WCAG 2.2 AA checks, with labelled, large-enough stop controls', async ({ page }) => {
+  await openArtifact(page);
+  await page.getByRole('button', { name: 'Plan a ride' }).click();
+  await page.evaluate(() => { handleRouteClick([103.7859, 1.4370]); handleRouteClick([103.86283, 1.28569]); });
+  await expect(page.locator('#rtDirs')).toBeVisible();
+  await page.getByRole('button', { name: 'Add stop' }).click();
+  await expect(page.locator('#rtHint')).toHaveAttribute('role', 'status');   // the next step is announced, not only shown
+  await expect(page.locator('#rtHint')).toContainText('Set the new destination');
+  await page.evaluate(() => handleRouteClick([103.9040, 1.4043]));
+  await expect(page.locator('#rtDirs .rt-step-stop')).toBeVisible();
+  await expectNoViolations(page, 'multi-stop route');
+  await expect(page.getByRole('searchbox', { name: 'Stop 1: search a park, MRT station or postcode' })).toHaveValue('Dropped pin');
+  for (const name of ['Move stop 1 earlier', 'Move stop 1 later', 'Remove stop 1']) {   // same scope as the target-size test below
+    const control = page.getByRole('button', { name });
+    await expect(control).toHaveCount(1);
+    const box = await control.boundingBox();
+    expect(box.width, `${name} width`).toBeGreaterThanOrEqual(24);
+    expect(box.height, `${name} height`).toBeGreaterThanOrEqual(24);
+  }
+  await expect(page.getByRole('img', { name: 'Stop 1 marker — drag to move' })).toHaveCount(1);
+});
+
 test('modal focus is contained, closed dialogs are inert, and focus returns to the opener', async ({ page }) => {
   await openArtifact(page);
   const opener = page.getByRole('button', { name: 'About this map' });

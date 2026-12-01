@@ -137,12 +137,36 @@
     return {max:mx, balanced:bal};
   }
 
+  // Multi-stop: append leg r to trip a at stop k — joined geometry/segments, summed metrics, and a
+  // 'waypoint' step plus a stops[] entry {at: coords index, ll: on-route point} where they meet.
+  const SUMS=['meters','pcnMeters','cyclingMeters','roadMeters','footMeters','quietRoadMeters','busyRoadMeters'];
+  function join(a,r,k){
+    const legs=a.legs.slice();
+    for(const s of r.legs){ const l=legs[legs.length-1];
+      if(l&&l.kind===s.kind) legs[legs.length-1]={kind:s.kind, coords:l.coords.concat(s.coords.slice(1))}; else legs.push(s); }
+    const at=a.coords.length-1, o={coords:a.coords.concat(r.coords.slice(1)), legs,
+      directions:a.directions.filter(d=>d.type!=='arrive').concat({type:'waypoint', text:'Stop '+k, meters:0},
+        r.directions.length?r.directions:{type:'arrive', text:'Arrive at destination', meters:0}),
+      stops:(a.stops||[]).concat({at, ll:a.coords[at]}), hasCarWay:a.hasCarWay||r.hasCarWay, snapStart:a.snapStart, snapEnd:r.snapEnd, ok:true};
+    for(const f of SUMS) o[f]=a[f]+r[f];
+    o.cyclingPct=o.meters?o.cyclingMeters/o.meters:0;
+    return o;
+  }
+  // One whole trip through pts with the SAME preference (opts) on every leg; two points = route().
+  function trip(pts,opts){
+    let t=null;
+    for(let i=1;i<pts.length;i++){ const r=route(pts[i-1],pts[i],opts); if(!r) return null; t=t?join(t,r,i-1):r; }
+    return t;
+  }
+
   // Three labelled options for the planner, deduped when they coincide. best = maximum cycling-path
   // coverage (the recommendation); fastest = most direct; balanced = short but still mostly on paths.
-  function routeThree(start,end){
-    const mults=[0.4,0.7,1,1.6,2.6,4,7,12], cands=[];
-    for(const m of mults){ const r=route(start,end,{ncm:m}); if(r&&r.meters>0){ r.cyclingPct=r.cyclingMeters/r.meters; cands.push(r); } }
-    if(!cands.length){ const r=route(start,end); return r?[{key:'best',label:'Best coverage',route:r}]:null; }
+  // Optional vias make it multi-stop: each candidate is a whole start→stops→end trip routed at one
+  // penalty, and the picks/gates below compare whole trips, so the labels hold for the trip overall.
+  function routeThree(start,end,vias){
+    const pts=[start,...(vias||[]),end], mults=[0.4,0.7,1,1.6,2.6,4,7,12], cands=[];
+    for(const m of mults){ const r=trip(pts,{ncm:m}); if(r&&r.meters>0){ r.cyclingPct=r.cyclingMeters/r.meters; cands.push(r); } }
+    if(!cands.length){ const r=trip(pts); return r?[{key:'best',label:'Best coverage',route:r}]:null; }
     const best=cands.reduce((a,c)=> (c.cyclingPct>a.cyclingPct+1e-4 || (Math.abs(c.cyclingPct-a.cyclingPct)<=1e-4 && c.meters<a.meters)) ? c : a);
     const fastest=cands.reduce((a,c)=> c.meters<a.meters-1e-3 ? c : a);
     let balanced=null;

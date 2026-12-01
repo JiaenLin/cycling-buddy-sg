@@ -182,42 +182,109 @@ test('plans a fixed route, exposes the road warning, and reports missing routing
   await context.close();
 });
 
-test('multi-stop: Add stop turns the destination into a stop and opens a new final destination', async ({ page }) => {
+test('multi-stop: Add stop turns the destination into a stop; the whole trip is one plan with consistent options', async ({ page }) => {
   const errors = await openArtifact(page);
+  const planned = () => page.evaluate(() => window.__gc.filter(hit => hit.path === 'route-planned').length);
+  await page.evaluate(() => { window.__gc = []; window.goatcounter = { count: hit => window.__gc.push(hit) }; });
   await page.getByRole('button', { name: 'Plan a ride' }).click();
   // A → B (Woodlands → a routable southern node)
   await page.evaluate(() => { handleRouteClick([103.7859, 1.4370]); handleRouteClick([103.86283, 1.28569]); });
   await expect(page.locator('#rtOptions')).toBeVisible();
+  await expect.poll(planned).toBe(1);
+  await expect(page.locator('#rtSearch')).toHaveValue('Dropped pin');   // a map-tapped destination is labelled like the start
 
-  // Add stop: the current destination (B) becomes Stop 1 and the destination field clears.
+  // Add stop: B becomes Stop 1, the destination clears, and the stale A → B route (and its GO) goes away.
   await page.getByRole('button', { name: 'Add stop' }).click();
   await expect(page.locator('#rtVias .rt-via')).toHaveCount(1);
-  expect(await page.evaluate(() => routeEnd)).toBeNull();
-  expect(await page.evaluate(() => Boolean(routeVias[0] && routeVias[0].ll))).toBe(true);
+  await expect(page.getByRole('button', { name: 'Remove stop 1' })).toBeVisible();
+  await expect(page.locator('.via-pin')).toHaveAttribute('aria-label', 'Stop 1 marker — drag to move');
+  expect(await page.evaluate(() => [routeEnd, routeResult, routeVias.length])).toEqual([null, null, 1]);
+  await expect(page.locator('#rtActionBar')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Add stop' })).toBeHidden();
+  await expect(page.locator('#rtSearch')).toHaveValue('');
 
-  // Set the new final destination (C) → a stitched A → B → C trip.
-  await page.evaluate(() => handleRouteClick([103.9040, 1.4043]));
-  await expect.poll(() => page.evaluate(() => Boolean(routeResult) && routeResult.multi === true)).toBe(true);
-  expect(await page.evaluate(() => routeResult.stops.length)).toBe(1);
-  await expect(page.locator('#rtDirs .rt-step-stop')).toContainText('Stop 1');
+  // Set the new final destination C → one A → B → C plan: one Router call, ONE route-planned ping (not one per leg).
+  await page.evaluate(() => { window.__gc.length = 0; handleRouteClick([103.9040, 1.4043]); });
+  await expect.poll(() => page.evaluate(() => Boolean(routeResult && routeResult.stops && routeResult.stops.length === 1))).toBe(true);
+  expect(await planned()).toBe(1);
+  await expect(page.locator('#rtDirs .rt-step-stop')).toHaveText(/Stop 1 · Dropped pin/);
+  await expect(page.locator('#rtDirs .rt-step').last()).toContainText('Arrive at destination');
   await expect(page.locator('#rtOptions .rt-rec-eyebrow')).toContainText('Best coverage');
-  await expect(page.locator('#rtSwapBtn')).toBeHidden();               // swap is hidden for a multi-stop trip
+  await expect(page.locator('#rtSwapBtn')).toBeHidden();               // swap is for a plain two-point trip
+  await expect(page.getByRole('button', { name: 'Add stop' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => map.querySourceFeatures('route').length)).toBeGreaterThan(0);
 
-  // Multi-stop offers the same Best / Balanced / Fastest profiles, each stitched across every leg.
-  const optKeys = await page.evaluate(() => routeOptions.map(o => o.key));
-  expect(optKeys[0]).toBe('best');
-  expect(await page.evaluate(() => routeOptions.every(o => o.route && o.route.multi === true))).toBe(true);
-  if (optKeys.length > 1) {   // if an alternative surfaced, it selects and stays a stitched multi route
+  // Best / Balanced / Fastest compare WHOLE trips, so each label holds for the trip overall, and every
+  // option passes through the stop (its joined geometry meets the stop's on-route point).
+  const opts = await page.evaluate(() => routeOptions.map(o => ({
+    key: o.key, meters: o.route.meters, pct: o.route.cyclingPct, stops: o.route.stops.length,
+    joined: o.route.coords[o.route.stops[0].at].join() === o.route.stops[0].ll.join()
+  })));
+  expect(opts[0].key).toBe('best');
+  for (const o of opts) {
+    expect(o.stops).toBe(1);
+    expect(o.joined).toBe(true);
+    expect(opts[0].pct).toBeGreaterThanOrEqual(o.pct - 1e-9);
+  }
+  const fastest = opts.find(o => o.key === 'fastest');
+  if (fastest) for (const o of opts) expect(fastest.meters).toBeLessThanOrEqual(o.meters);
+  if (opts.length > 1) {   // an alternative selects and stays a multi-stop trip
     await page.locator('#rtOptions .rt-alt-toggle').click();
-    await page.locator(`#rtOptions .rt-alt[data-k="${optKeys[1]}"]`).click();
-    await expect.poll(() => page.evaluate(() => routeResult.multi === true && routeSel !== 'best')).toBe(true);
+    await page.locator(`#rtOptions .rt-alt[data-k="${opts[1].key}"]`).click();
+    await expect.poll(() => page.evaluate(() => routeSel !== 'best' && routeResult.stops.length === 1)).toBe(true);
   }
 
-  // Remove the stop → a plain two-point trip again (A → C).
-  await page.locator('#rtVias .rt-via-del').click();
-  await expect.poll(() => page.evaluate(() => Boolean(routeResult) && !routeResult.multi)).toBe(true);
+  // Remove the stop → a plain two-point trip again (A → C); focus moves to the next control, not the page.
+  await page.getByRole('button', { name: 'Remove stop 1' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(routeResult) && !routeResult.stops)).toBe(true);
   await expect(page.locator('#rtVias .rt-via')).toHaveCount(0);
+  await expect(page.locator('.via-pin')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add stop' })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('multi-stop: stops reorder by keyboard and a loop ride navigates stop by stop before it arrives', async ({ page }) => {
+  const errors = await openArtifact(page);
+  await page.getByRole('button', { name: 'Plan a ride' }).click();
+  const A = [103.7859, 1.4370], B = [103.86283, 1.28569], C = [103.9040, 1.4043];
+  await page.evaluate(([a, b]) => { handleRouteClick(a); handleRouteClick(b); }, [A, B]);
+  await expect(page.locator('#rtOptions')).toBeVisible();
+  // keyboard activation of Add stop carries focus into the destination field (the button hides itself)
+  await page.getByRole('button', { name: 'Add stop' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#rtSearch')).toBeFocused();
+  await page.evaluate(c => handleRouteClick(c), C);
+  await expect.poll(() => page.evaluate(() => Boolean(routeResult && routeResult.stops))).toBe(true);
+  await page.getByRole('button', { name: 'Add stop' }).click();
+  await page.evaluate(a => handleRouteClick(a), A);        // destination = start: a loop ride A → B → C → A
+  await expect.poll(() => page.evaluate(() => routeResult && routeResult.stops && routeResult.stops.length)).toBe(2);
+  expect(await page.evaluate(() => routeVias.map(v => v.ll[1]))).toEqual([B[1], C[1]]);
+
+  // Reorder from the keyboard: "Move stop 1 later" swaps the stops, re-plans, and keeps focus on the moved stop.
+  await page.getByRole('button', { name: 'Move stop 1 later' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => routeVias.map(v => v.ll[1]))).toEqual([C[1], B[1]]);
+  await expect(page.getByRole('button', { name: 'Move stop 2 earlier' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Move stop 1 earlier' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Move stop 2 later' })).toBeDisabled();
+  await expect.poll(() => page.evaluate(() => routeResult.directions.filter(d => d.type === 'waypoint').map(d => d.text.slice(0, 6))))
+    .toEqual(['Stop 1', 'Stop 2']);
+
+  // GO at the start of a loop must not "arrive" on the spot; stops are reached in order, then the finish.
+  const at = ll => page.evaluate(p => { user = { lng: p[0], lat: p[1], acc: 5 }; liveGuidance(); return [navActive, document.querySelector('#navBanner .nav-main').textContent]; }, ll);
+  await page.evaluate(a => { user = { lng: a[0], lat: a[1], acc: 5 }; startNav(); }, A);
+  await expect(page.getByRole('button', { name: 'Add stop' })).toBeHidden();      // no editing the trip shape mid-ride
+  expect((await at(A))[0]).toBe(true);
+  const stops = await page.evaluate(() => routeResult.stops.map(s => s.ll));
+  await at(stops[1]);                                   // passing Stop 2 first doesn't tick it off out of order
+  expect(await page.evaluate(() => routeResult.stops.map(s => Boolean(s.reached)))).toEqual([false, false]);
+  await at(stops[0]);
+  await expect(page.locator('#toast')).toContainText('Stop 1 · ');
+  await at(stops[1]);
+  await expect(page.locator('#toast')).toContainText('Stop 2 · ');
+  const [active, banner] = await at(A);
+  expect(active).toBe(false);
+  expect(banner).toContain('arrived');
   expect(errors).toEqual([]);
 });
 
@@ -657,9 +724,12 @@ test('adds the OSM rideable gap-fill layer, matching and toggling with the cycli
   const [rideCol, cpnCol] = await page.evaluate(() => [map.getPaintProperty('rideable-line', 'line-color'), map.getPaintProperty('cpn-line', 'line-color')]);
   expect(rideCol).toEqual(cpnCol);
   expect(await page.evaluate(() => map.getLayoutProperty('rideable-line', 'visibility') ?? 'visible')).not.toBe('none');
-  // the single "Cycling paths" toggle controls it together with the LTA layer
-  await page.evaluate(() => { cpnVisible = false; setCpnVis(); });
+  // the single "Cycling paths" toggle controls it together with the LTA layer (driven through the
+  // legend button itself since v55, when the six extra-layer rows moved onto one shared builder)
+  if (await page.locator('#legend').evaluate(el => el.classList.contains('collapsed'))) await page.locator('#lgHead').click();
+  await page.getByRole('button', { name: 'Toggle cycling paths' }).click();
   await expect.poll(() => page.evaluate(() => map.getLayoutProperty('rideable-line', 'visibility'))).toBe('none');
+  await expect.poll(() => page.evaluate(() => map.getLayoutProperty('cpn-line', 'visibility'))).toBe('none');
   expect(errors).toEqual([]);
 });
 
@@ -689,8 +759,24 @@ test('adds the mountain-bike layer: named routes and graded singletrack, its own
   const mtbToggle = page.getByRole('button', { name: 'Toggle mountain bike trails' });
   await expect(mtbToggle).toBeVisible();
   await mtbToggle.click();
+  await expect(mtbToggle).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-route', 'visibility'))).toBe('none');
   await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-trail', 'visibility'))).toBe('none');
+  await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-casing', 'visibility'))).toBe('none');
+  // its legend row sits in rank order (after cycling paths, before parks) and the About sheet gets the length
+  expect(await page.evaluate(() => [...document.querySelectorAll('#lgBody .lrow[data-rank]')].map(r => r.className.replace('lrow lrow-', '').replace(' off', ''))))
+    .toEqual(['rail', 'cpn', 'mtb', 'parks', 'racks', 'closures']);
+  expect(await page.locator('#sheetMtbKm').textContent()).toBe('34.6');
+  // tap popup: OSM names are escaped, a graded trail shows its difficulty, a named route its length
+  const popups = await page.evaluate(() => [
+    mtbPopupHtml({ properties: { kind: 'trail', name: '<img src=x onerror=alert(1)>', grade: 4, km: 0.41 } }),
+    mtbPopupHtml({ properties: { kind: 'trail', name: null, grade: 0, km: 1 } }),
+    mtbPopupHtml({ properties: { kind: 'route', name: 'Gangsa Loop', network: null, km: 5.03 } })
+  ]);
+  expect(popups[0]).not.toContain('<img');
+  expect(popups[0]).toContain('Singletrack · expert · double-black · 0.4 km');
+  expect(popups[1]).toContain('Off-road trail</b><span class="pk">Singletrack · very easy · 1.0 km');
+  expect(popups[2]).toContain('Gangsa Loop</b><span class="pk">Mountain-bike route · 5.0 km off-road');
   expect(errors).toEqual([]);
 });
 
