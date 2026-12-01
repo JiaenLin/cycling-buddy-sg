@@ -17,21 +17,35 @@ const english = section('en');
 const chinese = section('zh');
 
 test('every GoatCounter event the app sends is named in both languages', () => {
-  const sources = ['app.js', 'feedback.js', 'router.js'].map(read).join('\n');
+  const sources = ['app.js', 'feedback.js', 'router.js', 'metrics.js'].map(read).join('\n');
+  // ping('name') calls plus the fixed list that metrics.test.mjs pins to metrics.js and app.js.
+  const contract = JSON.parse(read('release/health-privacy.json')).productAnalytics.events;
   const events = new Set([
     ...[...sources.matchAll(/\bping\(\s*['"]([\w-]+)['"]/g)].map(match => match[1]),
-    ...[...sources.matchAll(/goatcounter\.count\(\s*\{\s*path\s*:\s*['"]([\w-]+)['"]/g)].map(match => match[1])
+    ...[...sources.matchAll(/goatcounter\.count\(\s*\{\s*path\s*:\s*['"]([\w-]+)['"]/g)].map(match => match[1]),
+    ...contract
   ]);
-  assert.ok(events.size >= 6, `expected the shipped events, found ${[...events].join(', ')}`);
+  assert.ok(events.size >= 9, `expected the shipped events, found ${[...events].join(', ')}`);
   for (const event of events) {
     assert.ok(english.includes(`<code>${event}</code>`), `English section does not list event "${event}"`);
     assert.ok(chinese.includes(`<code>${event}</code>`), `Chinese section does not list event "${event}"`);
   }
-  // Announced on the page as coming soon (weekly-active / retention work, counted without a device ID).
-  for (const event of ['active-week', 'first-active', 'retained-w4']) {
-    assert.ok(english.includes(`<code>${event}</code>`) && chinese.includes(`<code>${event}</code>`),
-      `upcoming event "${event}" must stay listed in both languages`);
+  // The weekly-active / retention events ship in this release, so the page must describe them as
+  // live (event name only, no device ID, no referrer, no session), not as coming soon.
+  for (const event of ['active-week', 'first-active', 'retained-w4']) assert.ok(contract.includes(event), event);
+  const counts = id => page.match(new RegExp(`<section aria-labelledby="${id}">[\\s\\S]*?</section>`))[0];
+  assert.doesNotMatch(counts('en-counts'), /coming soon/i, 'English still calls the weekly counts "coming soon"');
+  assert.doesNotMatch(counts('zh-counts'), /即将/, 'Chinese still calls the weekly counts upcoming');
+  for (const phrase of ['no device ID', 'does not include the website that sent you here', 'without a GoatCounter session']) {
+    assert.ok(counts('en-counts').includes(phrase), `English counts section must say "${phrase}"`);
   }
+  for (const phrase of ['没有设备 ID', '不包括把你带到这里的网站', '不使用 GoatCounter 会话']) {
+    assert.ok(counts('zh-counts').includes(phrase), `Chinese counts section must say "${phrase}"`);
+  }
+  // ...because that is what the code does: every event goes out with an empty referrer.
+  assert.match(read('app.js'), /function ping\(name\)\{[^\n]*referrer:''/, 'app.js ping() must send an empty referrer');
+  assert.ok(read('metrics.js').includes("gc.count({ path, title: path, event: true, referrer: '', no_session: true })"),
+    'metrics.js weekly events must send no referrer and no session');
 });
 
 test('every third-party service the runtime contacts is disclosed in both languages', () => {
@@ -43,8 +57,9 @@ test('every third-party service the runtime contacts is disclosed in both langua
     [/^jiaenlin\.github\.io$/, 'GitHub Pages']
   ];
   // In the code but never contacted in the background: XML/JSON-LD namespaces, and links that only
-  // open when the rider taps them (covered by the page's "links to other websites" line).
-  const notContacted = new Set(['www.topografix.com', 'schema.org', 'github.com']);
+  // open when the rider taps them (covered by the page's "links to other websites" line). t.me is the
+  // About "Get updates on Telegram" link: a plain link, no Telegram script or widget.
+  const notContacted = new Set(['www.topografix.com', 'schema.org', 'github.com', 't.me']);
   const files = ['app.js', 'router.js', 'feedback.js', 'sw.js', 'index.html', 'feedback.html', 'what-we-collect.html'];
   const hosts = new Set(files.flatMap(file => [...read(file).matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(match => match[1].toLowerCase())));
   for (const host of hosts) {
@@ -60,7 +75,8 @@ test('every key the app keeps on the phone has been reviewed against the page', 
   const reviewed = {
     'app.js': {
       theme: 'light or dark theme choice', wx: 'last weather forecast', env: 'air readings',
-      rec: 'a ride while you record it', 'cbsg.recent': 'recent destinations', 'cbsg.saved': 'saved places'
+      rec: 'a ride while you record it', 'cbsg.recent': 'recent destinations', 'cbsg.saved': 'saved places',
+      'cbsg.active': 'two week labels'
     },
     'feedback.js': {
       theme: 'light or dark theme choice', 'cbsg.device': 'the random vote code', 'cbsg.handle': 'the name to credit',
@@ -70,15 +86,18 @@ test('every key the app keeps on the phone has been reviewed against the page', 
   };
   for (const [file, keys] of Object.entries(reviewed)) {
     const source = read(file);
+    // Keys may be wrapped in the per-channel storeKey() helper (tests/node/channel-storage.test.mjs).
     const used = new Set([
-      ...[...source.matchAll(/localStorage\.(?:getItem|setItem|removeItem)\(\s*['"]([^'"]+)['"]/g)].map(match => match[1]),
+      ...[...source.matchAll(/localStorage\.(?:getItem|setItem|removeItem)\(\s*(?:storeKey\(\s*)?['"]([^'"]+)['"]/g)].map(match => match[1]),
       ...[...source.matchAll(/\bls(?:Get|Set)\(\s*['"]([^'"]+)['"]/g)].map(match => match[1])
     ]);
     for (const key of used) {
       assert.ok(key in keys, `${file} stores new on-device key "${key}": disclose it on what-we-collect.html and review it here`);
       assert.ok(english.includes(keys[key]), `page no longer describes ${file} key "${key}" ("${keys[key]}")`);
     }
+    for (const key of Object.keys(keys)) assert.ok(used.has(key), `${file}: reviewed key "${key}" not found; is the key scan still working?`);
   }
+  assert.ok(chinese.includes('两个周标签'), 'Chinese section must describe the on-device weekly-count record');
   assert.ok(!/indexedDB|document\.cookie/.test(['app.js', 'feedback.js', 'router.js'].map(read).join('\n')),
     'new storage mechanism (IndexedDB/cookies): update what-we-collect.html, which says the app sets no cookies');
 });
@@ -89,8 +108,24 @@ test('feedback storage on the page matches the Worker schema', () => {
     .split('\n').map(line => line.trim().match(/^([a-z_]+)\s+[A-Z]/)?.[1]).filter(Boolean);
   assert.deepEqual(columns, ['id', 'created_at', 'kind', 'geometry', 'note', 'rating', 'contributor', 'app_version', 'status'],
     'feedback table changed: update the "If you send feedback" list on what-we-collect.html');
-  assert.ok(!/\bip\b|cf-connecting-ip|x-forwarded-for/i.test(read('worker/index.mjs') + schema),
-    'the Worker now reads an IP address: the page says the feedback database does not store it');
+  // The hardened Worker reads the client IP for rate limiting, but only to derive a truncated, daily
+  // re-keyed HMAC bucket, and no table has an IP column. The page says exactly that in both languages.
+  const worker = read('worker/index.mjs');
+  const tables = [...schema.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\);/g)];
+  assert.deepEqual(tables.map(match => match[1]), ['feedback', 'vote', 'rate_limit']);
+  for (const [, table, body] of tables) {
+    assert.ok(!/\bip\b|addr|user_agent/i.test(body.replace(/--.*$/gm, '')), `${table} must not store an IP address or user agent`);
+  }
+  assert.ok(!/x-forwarded-for|x-real-ip/i.test(worker), 'the Worker reads a new IP header: review the page');
+  assert.equal([...worker.matchAll(/cf-connecting-ip/gi)].length, 1, 'the client IP may be read in one place only');
+  const bucket = worker.match(/async function networkBucket\([\s\S]*?\n\}/)?.[0] || '';
+  assert.ok(bucket.includes("clientNetwork(request.headers.get('cf-connecting-ip'))")
+    && bucket.includes('await hmacHex(secret, `cbsg-rate-limit-v1|${rule.scope}|${day}|${network}`)')
+    && bucket.includes('digest.slice(0, 16)'), 'the IP must only feed the daily re-keyed, truncated rate-limit HMAC');
+  for (const [text, phrase] of [[english, 'does not store your IP address'], [english, 'scrambled code made from the address'],
+    [english, 'changes every day'], [chinese, '不保存你的 IP 地址'], [chinese, '加密代码'], [chinese, '每天更换']]) {
+    assert.ok(text.includes(phrase), `page must say "${phrase}"`);
+  }
 });
 
 test('the page is registered, linked from About, and loads nothing third-party', () => {

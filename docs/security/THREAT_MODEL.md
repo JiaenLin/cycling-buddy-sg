@@ -1,7 +1,8 @@
 # Threat model and data-flow review
 
-Last reviewed: 2026-07-18. Community feedback Worker section added 2026-12-01 (pending owner
-sign-off). Review this document for every Tier 3 change and after any new app, account, sync, cloud,
+Last reviewed: 2026-07-18. Added 2026-12-01 for cbsg-v50, pending owner sign-off: the community
+feedback Worker section, the shared-origin storage row, and the weekly-active GoatCounter events.
+Review this document for every Tier 3 change and after any new app, account, sync, cloud,
 wearable, sensor, or outdoor-platform capability is proposed.
 
 ## Assets and privacy promises

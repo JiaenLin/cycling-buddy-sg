@@ -34,7 +34,7 @@
     <ul>
       <li>No accounts. No sign-in. No email.</li>
       <li>Your GPS location stays on your phone.</li>
-      <li>We count visits without names or device IDs.</li>
+      <li>We count visits and weekly use without names, device IDs or location.</li>
       <li>If you send feedback, we keep what you send, to fix the map.</li>
     </ul>
   </section>
@@ -67,9 +67,9 @@
       <li>the app version</li>
       <li>the time it reached us</li>
     </ul>
-    <p>Our feedback database does not store your IP address.</p>
+    <p>Our feedback database does not store your IP address. To limit spam, the feedback service uses your IP address to count how many reports and votes come from your network each hour. It keeps only a scrambled code made from the address, never the address itself. The code changes every day and is deleted within about two hours.</p>
     <p>Nothing is public until we review it. If we approve a report, it becomes public, with its drawing, comment, rating, name and time.</p>
-    <p>If you are offline, the report waits on your phone. It is sent the next time the feedback page is open with a connection.</p>
+    <p>If you are offline, or the feedback service is busy, the report waits on your phone. It is sent the next time the feedback page is open with a connection.</p>
     <p>If you tap the 👍 Helpful button on a community report, your phone sends a random code it made, so each phone counts only once. We store that code with the report you liked and the time. Your own reports never include this code. Only we can see vote counts.</p>
     <p>To have a report you sent removed, leave a comment on the feedback page saying which one.</p>
   </section>
@@ -93,8 +93,14 @@
       <li><code>share-image</code> — you shared or saved a route or ride picture</li>
       <li><code>install</code> — you installed the app</li>
     </ul>
-    <p>Each of these carries the same basic details as a visit, and nothing else. It never includes where you are, your route, your ride, or what you searched.</p>
-    <p>Coming soon: three more counts, <code>active-week</code>, <code>first-active</code> and <code>retained-w4</code>, so we can see how many riders use the app each week and come back. They work the same way: an event name only, with no device ID.</p>
+    <p>To see how many riders use the app each week and how many come back, it also sends three weekly counts, by name:</p>
+    <ul class="wc-events">
+      <li><code>active-week</code> — the first time each week (Monday to Sunday, Singapore time) that you plan a route, or start or save a ride recording; at most once a week</li>
+      <li><code>first-active</code> — once ever, with the first weekly count from your phone</li>
+      <li><code>retained-w4</code> — once ever, if you use the app again exactly four weeks after your first counted week</li>
+    </ul>
+    <p>Opening the app, browsing the map or checking the weather does not send a weekly count.</p>
+    <p>Each of these event counts sends only the event's name, your screen width and the bot check. Unlike a visit, it does not include the website that sent you here. It never includes where you are, your route, your ride, or what you searched. The three weekly counts carry no device ID and are sent without a GoatCounter session, so they are not linked to your visits.</p>
     <p>The feedback page and this page send no counts.</p>
   </section>
 
@@ -105,6 +111,7 @@
       <li>your saved places and recent destinations (names only, no coordinates)</li>
       <li>a ride while you record it, so a reload doesn't lose it — deleted when you stop</li>
       <li>the last weather forecast and air readings, for offline use</li>
+      <li>two week labels (such as 2026-W49): the last week your use was counted and your first counted week, so each week is counted only once — no ID</li>
       <li>offline map data: the app itself, its map layers, routing data, and map areas you have viewed</li>
       <li>your light or dark theme choice</li>
     </ul>
@@ -162,7 +169,7 @@
     <ul>
       <li>没有账号，不用登录，不用电邮。</li>
       <li>你的 GPS 位置留在你的手机上。</li>
-      <li>我们统计访问次数，但不记名字，也没有设备 ID。</li>
+      <li>我们统计访问次数和每周使用情况，但不记名字，没有设备 ID，也没有位置。</li>
       <li>如果你发送反馈，我们会保存你发送的内容，用来改进地图。</li>
     </ul>
   </section>
@@ -195,9 +202,9 @@
       <li>应用版本</li>
       <li>我们收到的时间</li>
     </ul>
-    <p>我们的反馈数据库不保存你的 IP 地址。</p>
+    <p>我们的反馈数据库不保存你的 IP 地址。为了限制垃圾信息，反馈服务会用你的 IP 地址来计算每小时从你的网络发来多少报告和投票。它只保留一个由地址生成的加密代码，从不保存地址本身。这个代码每天更换，大约两小时内删除。</p>
     <p>审核之前，内容不会公开。如果我们批准了某条报告，它就会公开，包括图形、评论、评分、署名和时间。</p>
-    <p>如果你处于离线状态，报告会先保存在手机上，下次在有网络时打开反馈页面就会发送。</p>
+    <p>如果你处于离线状态，或反馈服务正忙，报告会先保存在手机上，下次在有网络时打开反馈页面就会发送。</p>
     <p>如果你在社区报告上点 👍 Helpful 按钮，手机会发送一个由手机自己生成的随机代码，确保每部手机只算一票。我们会把这个代码、你点赞的报告和时间一起保存。你自己发的报告从不包含这个代码。只有我们能看到票数。</p>
     <p>想删除你发过的报告，请在反馈页面留言，说明是哪一条。</p>
   </section>
@@ -221,8 +228,14 @@
       <li><code>share-image</code>：分享或保存了路线或骑行图片</li>
       <li><code>install</code>：安装了应用</li>
     </ul>
-    <p>每次事件统计只带和访问统计相同的基本信息，没有其他内容，从不包括你的位置、路线、骑行轨迹或搜索内容。</p>
-    <p>即将加入：另外三项统计 <code>active-week</code>、<code>first-active</code> 和 <code>retained-w4</code>，让我们了解每周有多少骑手使用、有多少人会回来。它们的方式相同：只有事件名称，没有设备 ID。</p>
+    <p>为了了解每周有多少骑手使用、有多少人会回来，应用还会按名称发送以下三项每周统计：</p>
+    <ul class="wc-events">
+      <li><code>active-week</code>：每周（新加坡时间星期一至星期日）你第一次规划路线、开始或保存骑行记录时发送；每周最多一次</li>
+      <li><code>first-active</code>：只发送一次，和你手机的第一次每周统计一起发送</li>
+      <li><code>retained-w4</code>：只发送一次，如果你在第一次被统计的那一周之后，整整四周后再次使用应用</li>
+    </ul>
+    <p>打开应用、浏览地图或查看天气，都不会发送每周统计。</p>
+    <p>每次事件统计只发送事件名称、屏幕宽度和机器人检查结果。和访问统计不同，它不包括把你带到这里的网站，也从不包括你的位置、路线、骑行轨迹或搜索内容。三项每周统计没有设备 ID，发送时也不使用 GoatCounter 会话，所以不会和你的访问关联起来。</p>
     <p>反馈页面和本页面不发送任何统计。</p>
   </section>
 
@@ -233,6 +246,7 @@
       <li>收藏的地点和最近的目的地（只存名称，不存坐标）</li>
       <li>正在记录的骑行，避免重新加载时丢失；停止记录后即删除</li>
       <li>最近一次的天气预报和空气读数，供离线时使用</li>
+      <li>两个周标签（例如 2026-W49）：你的使用最近一次被统计的那一周，以及第一次被统计的那一周，确保每周只统计一次；没有任何 ID</li>
       <li>离线地图资料：应用本身、地图图层、路线资料，以及你看过的地图区域</li>
       <li>你选择的浅色或深色主题</li>
     </ul>

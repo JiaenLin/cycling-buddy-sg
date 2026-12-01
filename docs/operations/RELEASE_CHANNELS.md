@@ -29,8 +29,9 @@ path; the rest is origin-wide and is kept apart by naming convention:
 | Geolocation and other permissions | **Origin — shared** | Not separable: allowing location on preview also allows it on production, and vice versa |
 
 The channel signal everywhere is the path segment `/cycling-buddy-sg-preview/` (sw.js `CHANNEL`,
-the index.html manifest swap, and `STORE_NS` in app.js and feedback.js). Any other path, including
-a local server at `/`, behaves as production.
+the index.html manifest swap, `STORE_NS` in app.js, feedback.js and what-we-collect.js, and the
+`preview/` GoatCounter event prefix in metrics.js). Any other path, including a local server at `/`,
+behaves as production.
 
 This naming stops one channel's build from reading or clobbering the other's state by accident (for
 example, a preview build resuming a production ride or deleting production's saved places). It is
@@ -45,12 +46,13 @@ MapLibre stores nothing. On preview, each key below is stored as `preview:<key>`
 
 | Key | Written by | Holds |
 |---|---|---|
-| `theme` | app.js (read also by feedback.js) | `light` / `dark` choice |
+| `theme` | app.js (read also by feedback.js and what-we-collect.js) | `light` / `dark` choice |
 | `wx` | app.js | Last NEA 2-hour forecast snapshot (offline display) |
 | `env` | app.js | Last temperature / UV / PM2.5 snapshot |
 | `rec` | app.js | In-progress ride track for crash-resume; removed when the ride stops |
 | `cbsg.saved` | app.js | Up to 12 saved destinations (name references, never coordinates) |
 | `cbsg.recent` | app.js | Up to 6 recent destinations (same format) |
+| `cbsg.active` | app.js via metrics.js | `{last, first}` ISO-week labels for weekly-active counting; never sent (docs/data/METRICS.md) |
 | `cbsg.device` | feedback.js | Random per-device token used to de-duplicate feedback votes |
 | `cbsg.handle` | feedback.js | Optional contributor name |
 | `cbsg.fbqueue` | feedback.js | Feedback queued while offline (at most 50) |
