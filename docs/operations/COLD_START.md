@@ -6,8 +6,10 @@ production without private knowledge. It is the operational companion to the pri
 guide; where they disagree, the machine-readable contracts win (see
 [release/data-sources.json](../../release/data-sources.json) and the `release/*.json` gates).
 
-This is a static, no-backend PWA. There is no server to provision — "build" means regenerating
-data, and "release" means promoting an exact reviewed commit across GitHub Pages channels.
+This is a static PWA. There is no server to provision for the app itself — "build" means regenerating
+data, and "release" means promoting an exact reviewed commit across GitHub Pages channels. The one
+server-side piece, the community feedback Worker, is deployed by hand by the owner; see
+[worker/README.md](../../worker/README.md).
 
 ## 0. Prerequisites
 

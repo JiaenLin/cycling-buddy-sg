@@ -13,7 +13,8 @@ incident commander until another named maintainer explicitly takes the role.
 | SEV-3 | Degraded weather/basemap, inaccurate non-safety metadata, isolated browser regression | 1 business day | 3 business days | Planned fix |
 
 RPO is zero for repository releases and production data: every deployment is an immutable Git
-commit and every approved asset is hashed. The app has no server-side user data. A recording exists
+commit and every approved asset is hashed. The only server-side user data is community feedback in
+the feedback Worker's D1 database (see [THREAT_MODEL.md](../security/THREAT_MODEL.md)). A recording exists
 only in browser memory until local GPX export, so the update UI must remain unavailable during an
 active recording.
 

@@ -54,7 +54,8 @@
         "^scripts/",
         "^tests/",
         "^release/",
-        "^\\.github/"
+        "^\\.github/",
+        "^worker/"
       ]
     }
   ]

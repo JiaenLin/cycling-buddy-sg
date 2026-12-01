@@ -103,21 +103,33 @@ $('fbForm').addEventListener('submit', e=>{
   submit({ id:uuid(), kind:mode, geometry, note, rating:rating||null, contributor, appVersion:APP_VERSION, ts:Date.now() });
 });
 function enqueue(p){ const q=JSON.parse(localStorage.getItem('cbsg.fbqueue')||'[]'); q.push(p); localStorage.setItem('cbsg.fbqueue', JSON.stringify(q.slice(-50))); }
+// The Worker answers errors as {error, message}; `message` is written for riders (e.g. the 429 limit).
+async function serverMessage(r){ try{ const d=await r.json(); return d && typeof d.message==='string' ? d.message : ''; }catch(_){ return ''; } }
+const rejected = r => r.status===400 || r.status===413 || r.status===415;   // invalid as sent: retrying won't help
 async function submit(p){
   $('fbSubmit').disabled=true;
   if(!FEEDBACK_API){ enqueue(p); showCard(p); status('Saved on your device — it will send once the feedback service is live.'); afterSubmit(); return; }
-  try{
-    const r=await fetch(FEEDBACK_API+'/api/feedback',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)});
-    if(!r.ok) throw new Error('bad');
-    showCard(p); status('Thanks! Sent for review — it appears in Community once approved.'); afterSubmit();
-  }catch(_){ enqueue(p); showCard(p); status('You seem offline — saved on your device, will send automatically later.'); afterSubmit(); }
+  let r;
+  try{ r=await fetch(FEEDBACK_API+'/api/feedback',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)}); }
+  catch(_){ enqueue(p); showCard(p); status('You seem offline — saved on your device, will send automatically later.'); afterSubmit(); return; }
+  if(r.ok){ showCard(p); status('Thanks! Sent for review — it appears in Community once approved.'); afterSubmit(); return; }
+  const msg=await serverMessage(r);
+  // Rejected as invalid (e.g. drawn outside Singapore): keep the draft so the rider can fix it.
+  if(rejected(r)){ status(msg||'Couldn’t send that feedback — please check it and try again.', true); $('fbSubmit').disabled=false; return; }
+  // Rate-limited (429) or the service is unavailable: keep it on the device and retry later.
+  enqueue(p); showCard(p); status((msg||'The feedback service is busy.')+' Saved on your device — it will send automatically later.'); afterSubmit();
 }
 function afterSubmit(){ $('fbSubmit').disabled=false; $('fbNote').value=''; rating=0; paintStars(); pts=[]; pin=null; renderDraw(); }
 async function flushQueue(){
   if(!FEEDBACK_API || !navigator.onLine) return;
   let q=JSON.parse(localStorage.getItem('cbsg.fbqueue')||'[]'); if(!q.length) return;
   const keep=[];
-  for(const p of q){ try{ const r=await fetch(FEEDBACK_API+'/api/feedback',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)}); if(!r.ok) keep.push(p); }catch(_){ keep.push(p); } }
+  for(let i=0;i<q.length;i++){
+    try{ const r=await fetch(FEEDBACK_API+'/api/feedback',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(q[i])});
+      if(r.status===429){ keep.push(...q.slice(i)); break; }      // rate-limited: stop and keep the rest for later
+      if(!r.ok && !rejected(r)) keep.push(q[i]);                  // invalid items are dropped instead of retried forever
+    }catch(_){ keep.push(q[i]); }
+  }
   localStorage.setItem('cbsg.fbqueue', JSON.stringify(keep));
 }
 window.addEventListener('online', flushQueue); flushQueue();
@@ -185,7 +197,9 @@ async function loadFeed(){
 }
 async function castVote(id, btn, voted){
   btn.disabled=true;
-  try{ await fetch(FEEDBACK_API+'/api/feedback/'+id+'/vote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device:deviceToken()})}); }catch(_){}
+  try{ const r=await fetch(FEEDBACK_API+'/api/feedback/'+id+'/vote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device:deviceToken()})});
+    if(r.status===429){ toast(await serverMessage(r)||'Too many votes right now — try again later'); btn.disabled=false; return; }
+  }catch(_){}
   voted.add(id); localStorage.setItem('cbsg.voted', JSON.stringify([...voted]));
   btn.classList.add('voted'); btn.textContent='👍 Thanks';
 }
