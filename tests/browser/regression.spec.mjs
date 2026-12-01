@@ -17,7 +17,7 @@ test('loads all critical layers, supports visibility controls, and restores them
   const errors = await openArtifact(page);
   const requiredLayers = [
     'parks-fill', 'cpn-line', 'rail-open', 'pcn-line', 'risk-glow', 'closed-marker',
-    'route-line', 'track-line', 'wx-zone-fill', 'racks-pt'
+    'route-line', 'track-line', 'wx-zone-fill', 'racks-pt', 'mtb-route', 'mtb-trail'
   ];
   await expect.poll(() => page.evaluate(ids => ids.every(id => Boolean(map.getLayer(id))), requiredLayers)).toBe(true);
 
@@ -180,6 +180,112 @@ test('plans a fixed route, exposes the road warning, and reports missing routing
   await expect(failurePage.locator('#toast')).toContainText('Routing data isn’t available yet');
   expect(failureResponses).toContain(503);
   await context.close();
+});
+
+test('multi-stop: Add stop turns the destination into a stop; the whole trip is one plan with consistent options', async ({ page }) => {
+  const errors = await openArtifact(page);
+  const planned = () => page.evaluate(() => window.__gc.filter(hit => hit.path === 'route-planned').length);
+  await page.evaluate(() => { window.__gc = []; window.goatcounter = { count: hit => window.__gc.push(hit) }; });
+  await page.getByRole('button', { name: 'Plan a ride' }).click();
+  // A → B (Woodlands → a routable southern node)
+  await page.evaluate(() => { handleRouteClick([103.7859, 1.4370]); handleRouteClick([103.86283, 1.28569]); });
+  await expect(page.locator('#rtOptions')).toBeVisible();
+  await expect.poll(planned).toBe(1);
+  await expect(page.locator('#rtSearch')).toHaveValue('Dropped pin');   // a map-tapped destination is labelled like the start
+
+  // Add stop: B becomes Stop 1, the destination clears, and the stale A → B route (and its GO) goes away.
+  await page.getByRole('button', { name: 'Add stop' }).click();
+  await expect(page.locator('#rtVias .rt-via')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Remove stop 1' })).toBeVisible();
+  await expect(page.locator('.via-pin')).toHaveAttribute('aria-label', 'Stop 1 marker — drag to move');
+  expect(await page.evaluate(() => [routeEnd, routeResult, routeVias.length])).toEqual([null, null, 1]);
+  await expect(page.locator('#rtActionBar')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Add stop' })).toBeHidden();
+  await expect(page.locator('#rtSearch')).toHaveValue('');
+
+  // Set the new final destination C → one A → B → C plan: one Router call, ONE route-planned ping (not one per leg).
+  await page.evaluate(() => { window.__gc.length = 0; handleRouteClick([103.9040, 1.4043]); });
+  await expect.poll(() => page.evaluate(() => Boolean(routeResult && routeResult.stops && routeResult.stops.length === 1))).toBe(true);
+  expect(await planned()).toBe(1);
+  await expect(page.locator('#rtDirs .rt-step-stop')).toHaveText(/Stop 1 · Dropped pin/);
+  await expect(page.locator('#rtDirs .rt-step').last()).toContainText('Arrive at destination');
+  await expect(page.locator('#rtOptions .rt-rec-eyebrow')).toContainText('Best coverage');
+  await expect(page.locator('#rtSwapBtn')).toBeHidden();               // swap is for a plain two-point trip
+  await expect(page.getByRole('button', { name: 'Add stop' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => map.querySourceFeatures('route').length)).toBeGreaterThan(0);
+
+  // Best / Balanced / Fastest compare WHOLE trips, so each label holds for the trip overall, and every
+  // option passes through the stop (its joined geometry meets the stop's on-route point).
+  const opts = await page.evaluate(() => routeOptions.map(o => ({
+    key: o.key, meters: o.route.meters, pct: o.route.cyclingPct, stops: o.route.stops.length,
+    joined: o.route.coords[o.route.stops[0].at].join() === o.route.stops[0].ll.join()
+  })));
+  expect(opts[0].key).toBe('best');
+  for (const o of opts) {
+    expect(o.stops).toBe(1);
+    expect(o.joined).toBe(true);
+    expect(opts[0].pct).toBeGreaterThanOrEqual(o.pct - 1e-9);
+  }
+  const fastest = opts.find(o => o.key === 'fastest');
+  if (fastest) for (const o of opts) expect(fastest.meters).toBeLessThanOrEqual(o.meters);
+  if (opts.length > 1) {   // an alternative selects and stays a multi-stop trip
+    await page.locator('#rtOptions .rt-alt-toggle').click();
+    await page.locator(`#rtOptions .rt-alt[data-k="${opts[1].key}"]`).click();
+    await expect.poll(() => page.evaluate(() => routeSel !== 'best' && routeResult.stops.length === 1)).toBe(true);
+  }
+
+  // Remove the stop → a plain two-point trip again (A → C); focus moves to the next control, not the page.
+  await page.getByRole('button', { name: 'Remove stop 1' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(routeResult) && !routeResult.stops)).toBe(true);
+  await expect(page.locator('#rtVias .rt-via')).toHaveCount(0);
+  await expect(page.locator('.via-pin')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add stop' })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('multi-stop: stops reorder by keyboard and a loop ride navigates stop by stop before it arrives', async ({ page }) => {
+  const errors = await openArtifact(page);
+  await page.getByRole('button', { name: 'Plan a ride' }).click();
+  const A = [103.7859, 1.4370], B = [103.86283, 1.28569], C = [103.9040, 1.4043];
+  await page.evaluate(([a, b]) => { handleRouteClick(a); handleRouteClick(b); }, [A, B]);
+  await expect(page.locator('#rtOptions')).toBeVisible();
+  // keyboard activation of Add stop carries focus into the destination field (the button hides itself)
+  await page.getByRole('button', { name: 'Add stop' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#rtSearch')).toBeFocused();
+  await page.evaluate(c => handleRouteClick(c), C);
+  await expect.poll(() => page.evaluate(() => Boolean(routeResult && routeResult.stops))).toBe(true);
+  await page.getByRole('button', { name: 'Add stop' }).click();
+  await page.evaluate(a => handleRouteClick(a), A);        // destination = start: a loop ride A → B → C → A
+  await expect.poll(() => page.evaluate(() => routeResult && routeResult.stops && routeResult.stops.length)).toBe(2);
+  expect(await page.evaluate(() => routeVias.map(v => v.ll[1]))).toEqual([B[1], C[1]]);
+
+  // Reorder from the keyboard: "Move stop 1 later" swaps the stops, re-plans, and keeps focus on the moved stop.
+  await page.getByRole('button', { name: 'Move stop 1 later' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => routeVias.map(v => v.ll[1]))).toEqual([C[1], B[1]]);
+  await expect(page.getByRole('button', { name: 'Move stop 2 earlier' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Move stop 1 earlier' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Move stop 2 later' })).toBeDisabled();
+  await expect.poll(() => page.evaluate(() => routeResult.directions.filter(d => d.type === 'waypoint').map(d => d.text.slice(0, 6))))
+    .toEqual(['Stop 1', 'Stop 2']);
+
+  // GO at the start of a loop must not "arrive" on the spot; stops are reached in order, then the finish.
+  const at = ll => page.evaluate(p => { user = { lng: p[0], lat: p[1], acc: 5 }; liveGuidance(); return [navActive, document.querySelector('#navBanner .nav-main').textContent]; }, ll);
+  await page.evaluate(a => { user = { lng: a[0], lat: a[1], acc: 5 }; startNav(); }, A);
+  await expect(page.getByRole('button', { name: 'Add stop' })).toBeHidden();      // no editing the trip shape mid-ride
+  expect((await at(A))[0]).toBe(true);
+  const stops = await page.evaluate(() => routeResult.stops.map(s => s.ll));
+  await at(stops[1]);                                   // passing Stop 2 first doesn't tick it off out of order
+  expect(await page.evaluate(() => routeResult.stops.map(s => Boolean(s.reached)))).toEqual([false, false]);
+  await at(stops[0]);
+  await expect(page.locator('#toast')).toContainText('Stop 1 · ');
+  await at(stops[1]);
+  await expect(page.locator('#toast')).toContainText('Stop 2 · ');
+  const [active, banner] = await at(A);
+  expect(active).toBe(false);
+  expect(banner).toContain('arrived');
+  expect(errors).toEqual([]);
 });
 
 test('keeps a planned route through stray taps and drag-edits, clears on Clear and on exit', async ({ page }) => {
@@ -618,9 +724,73 @@ test('adds the OSM rideable gap-fill layer, matching and toggling with the cycli
   const [rideCol, cpnCol] = await page.evaluate(() => [map.getPaintProperty('rideable-line', 'line-color'), map.getPaintProperty('cpn-line', 'line-color')]);
   expect(rideCol).toEqual(cpnCol);
   expect(await page.evaluate(() => map.getLayoutProperty('rideable-line', 'visibility') ?? 'visible')).not.toBe('none');
-  // the single "Cycling paths" toggle controls it together with the LTA layer
-  await page.evaluate(() => { cpnVisible = false; setCpnVis(); });
+  // the single "Cycling paths" toggle controls it together with the LTA layer (driven through the
+  // legend button itself since v55, when the six extra-layer rows moved onto one shared builder)
+  if (await page.locator('#legend').evaluate(el => el.classList.contains('collapsed'))) await page.locator('#lgHead').click();
+  await page.getByRole('button', { name: 'Toggle cycling paths' }).click();
   await expect.poll(() => page.evaluate(() => map.getLayoutProperty('rideable-line', 'visibility'))).toBe('none');
+  await expect.poll(() => page.evaluate(() => map.getLayoutProperty('cpn-line', 'visibility'))).toBe('none');
+  expect(errors).toEqual([]);
+});
+
+test('adds the mountain-bike layer: NParks-designated trails only, off by default, its own legend toggle, tappable', async ({ page }) => {
+  const errors = await openArtifact(page);
+  await expect.poll(() => page.evaluate(() => ['mtb-casing', 'mtb-route', 'mtb-trail'].every(id => Boolean(map.getLayer(id))))).toBe(true);
+  // the shipped layer is Chestnut Nature Park + Ketam Mountain Bike Park only; nothing at Gangsa or Dairy Farm
+  const data = await page.evaluate(async () => (await (await fetch('data/mtb.lines.geojson')).json()).features
+    .map(f => ({ kind: f.properties.kind, name: f.properties.name, park: f.properties.park, grade: f.properties.grade })));
+  expect(data.length).toBeGreaterThanOrEqual(20);
+  expect(data.every(f => f.park === 'chestnut' || f.park === 'ketam')).toBe(true);
+  expect(data.some(f => /gangsa|dairy farm/i.test(f.name || ''))).toBe(false);
+  expect(data.filter(f => f.grade !== null).every(f => f.park === 'ketam' && ['blue', 'black', 'double-black'].includes(f.grade))).toBe(true);
+  expect(await page.evaluate(() => MTB_META.bounds[2])).toBeGreaterThan(103.9);   // reaches Ketam on Pulau Ubin
+  // the line layers wear the MTB accent, distinct from the cycling-path grey
+  const [routeCol, mtbVar, cpnCol] = await page.evaluate(() => [
+    map.getPaintProperty('mtb-route', 'line-color'),
+    getComputedStyle(document.documentElement).getPropertyValue('--mtb').trim(),
+    map.getPaintProperty('cpn-line', 'line-color')
+  ]);
+  expect(routeCol).toBe(mtbVar);
+  expect(routeCol).not.toBe(cpnCol);
+  // OFF by default: hidden on the map, unpressed in Layers, until the rider turns it on
+  for (const id of ['mtb-casing', 'mtb-route', 'mtb-trail']) expect(await page.evaluate(i => map.getLayoutProperty(i, 'visibility'), id)).toBe('none');
+  if (await page.locator('#legend').evaluate(el => el.classList.contains('collapsed'))) await page.locator('#lgHead').click();
+  const mtbToggle = page.getByRole('button', { name: 'Toggle mountain bike trails' });
+  await expect(mtbToggle).toBeVisible();
+  await expect(mtbToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.lrow-mtb')).toHaveClass(/\boff\b/);
+  await expect(page.locator('.lrow-mtb .name')).toHaveText('NParks MTB trails');
+  // the Layers row says the trails are NParks-designated and links riders to NParks for closures
+  const rowLink = page.locator('.lrow-mtb a.lrow-note');
+  await expect(rowLink).toContainText('Designated · check closures');
+  await expect(rowLink).toHaveAttribute('href', 'https://www.nparks.gov.sg/visit/activities/mountain-biking');
+  await expect(rowLink).toHaveAttribute('target', '_blank');
+  await expect(rowLink).toHaveAttribute('rel', 'noopener');
+  expect((await rowLink.boundingBox()).height).toBeGreaterThanOrEqual(24);
+  await mtbToggle.click();
+  await expect(mtbToggle).toHaveAttribute('aria-pressed', 'true');
+  for (const id of ['mtb-casing', 'mtb-route', 'mtb-trail']) await expect.poll(() => page.evaluate(i => map.getLayoutProperty(i, 'visibility'), id)).toBe('visible');
+  await mtbToggle.click();
+  await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-trail', 'visibility'))).toBe('none');
+  // its legend row sits in rank order (after cycling paths, before parks) and the About sheet gets the length
+  expect(await page.evaluate(() => [...document.querySelectorAll('#lgBody .lrow[data-rank]')].map(r => r.className.replace('lrow lrow-', '').replace(' off', ''))))
+    .toEqual(['rail', 'cpn', 'mtb', 'parks', 'racks', 'closures']);
+  expect(await page.locator('#sheetMtbKm').textContent()).toBe(String(await page.evaluate(() => MTB_META.total_km.toFixed(1))));
+  // tap popup: OSM names escaped; Ketam shows its signed grade in NParks' words; Chestnut says no grade is
+  // published (never a guess); every popup links to NParks to check closures
+  const popups = await page.evaluate(() => [
+    mtbPopupHtml({ properties: { kind: 'trail', name: '<img src=x onerror=alert(1)>', park: 'ketam', grade: 'double-black', km: 1.37 } }),
+    mtbPopupHtml({ properties: { kind: 'trail', name: 'Black Crawler', park: 'chestnut', grade: null, km: 0.82 } }),
+    mtbPopupHtml({ properties: { kind: 'trail', name: 'Blue Square Grade Trail', park: 'ketam', grade: 'blue', km: 0.5 } })
+  ]);
+  expect(popups[0]).not.toContain('<img');
+  expect(popups[0]).toContain('NParks-designated · Ketam Mountain Bike Park · 1.4 km');
+  expect(popups[0]).toContain('Double Black Diamond · for the pros');
+  expect(popups[1]).toContain('NParks-designated · Chestnut Nature Park · 820 m');
+  expect(popups[1]).toContain('Grade not published for this section (Chestnut: easy to extremely difficult)');
+  expect(popups[1]).not.toMatch(/Blue Square|Black Diamond/);
+  expect(popups[2]).toContain('Blue Square · for beginners');
+  for (const html of popups) expect(html).toContain('href="https://www.nparks.gov.sg/visit/activities/mountain-biking" target="_blank" rel="noopener">Check NParks for closures before riding');
   expect(errors).toEqual([]);
 });
 

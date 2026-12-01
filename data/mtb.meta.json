@@ -1,0 +1,33 @@
+{
+  "source": "OpenStreetMap contributors (ODbL)",
+  "designation": "NParks-designated mountain-bike trails only: Chestnut Nature Park and Ketam Mountain Bike Park",
+  "designationUrl": "https://www.nparks.gov.sg/visit/activities/mountain-biking",
+  "total_km": 16.8,
+  "route_km": 1.9,
+  "trail_km": 14.8,
+  "count": 33,
+  "route_count": 1,
+  "trail_count": 32,
+  "bounds": [
+    103.77673,
+    1.36556,
+    103.95449,
+    1.41551
+  ],
+  "routes": [
+    {
+      "name": "Chestnut Trail",
+      "km": 1.94
+    }
+  ],
+  "areas": {
+    "Chestnut Nature Park": 9.7,
+    "Ketam Mountain Bike Park": 7.1
+  },
+  "grades": {
+    "blue": 3,
+    "black": 4,
+    "double-black": 1,
+    "unknown": 25
+  }
+}

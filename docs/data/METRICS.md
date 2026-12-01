@@ -34,7 +34,11 @@ Each event sends only its name, as GoatCounter's path and title. The referrer is
 GoatCounter session is used, so every hit counts and the dashboard number equals the number of
 devices. As with every hit, GoatCounter's script also adds the screen width (and the page's query
 string, which the app never sets), and the request reveals the IP address and user-agent. According
-to its documentation, GoatCounter never stores the IP address or user-agent. The device keeps one
+to its documentation, GoatCounter never stores the IP address or user-agent. With the site's
+data-collection settings (Sessions, Referrer, User-Agent and Screen size on; Country and Languages
+off) it derives two things server-side: the browser and system name from the user-agent, and an
+8-hour session from the IP address and user-agent with a rotating salt. The three events above are
+sent with `no_session`, so they join no session. The device keeps one
 localStorage value, `cbsg.active` (`preview:cbsg.active` on preview):
 `{"last":"2026-W49","first":"2026-W45"}`. It holds the last-reported week and the first-active week,
 and it is never sent anywhere. The full list of event names lives in

@@ -42,6 +42,21 @@ test('every GoatCounter event the app sends is named in both languages', () => {
   for (const phrase of ['没有设备 ID', '不包括把你带到这里的网站', '不使用 GoatCounter 会话']) {
     assert.ok(counts('zh-counts').includes(phrase), `Chinese counts section must say "${phrase}"`);
   }
+  // What GoatCounter derives on its servers with the founder's settings (Sessions, Referrer, User-Agent
+  // and Screen size on; Country and Languages off) — release/health-privacy.json productAnalytics.
+  const settings = JSON.parse(read('release/health-privacy.json')).productAnalytics.goatcounterSettings;
+  assert.deepEqual(settings, { on: ['sessions', 'referrer', 'user-agent', 'screen-size'], off: ['country', 'languages'] },
+    'GoatCounter data-collection settings changed: update the counts section of what-we-collect.html (both languages)');
+  for (const phrase of ['browser and system name', 'does not store the User-Agent itself', 'an 8-hour session',
+    'it is not a device ID, and your IP address is not stored', 'The three weekly counts below are sent without a session']) {
+    assert.ok(counts('en-counts').includes(phrase), `English counts section must say "${phrase}"`);
+  }
+  for (const phrase of ['浏览器和系统名称', '不保存 User-Agent 本身', '8 小时的会话', '不是设备 ID，也不保存你的 IP 地址', '三项每周统计发送时不使用会话']) {
+    assert.ok(counts('zh-counts').includes(phrase), `Chinese counts section must say "${phrase}"`);
+  }
+  // Country and language collection are off, so the page must not claim either is counted.
+  assert.doesNotMatch(counts('en-counts'), /\bcountry\b|\blanguage/i, 'English counts section must not claim country or language');
+  assert.doesNotMatch(counts('zh-counts'), /国家|语言/, 'Chinese counts section must not claim country or language');
   // ...because that is what the code does: every event goes out with an empty referrer.
   assert.match(read('app.js'), /function ping\(name\)\{[^\n]*referrer:''/, 'app.js ping() must send an empty referrer');
   assert.ok(read('metrics.js').includes("gc.count({ path, title: path, event: true, referrer: '', no_session: true })"),
@@ -58,8 +73,9 @@ test('every third-party service the runtime contacts is disclosed in both langua
   ];
   // In the code but never contacted in the background: XML/JSON-LD namespaces, and links that only
   // open when the rider taps them (covered by the page's "links to other websites" line). t.me is the
-  // About "Get updates on Telegram" link: a plain link, no Telegram script or widget.
-  const notContacted = new Set(['www.topografix.com', 'schema.org', 'github.com', 't.me']);
+  // About "Get updates on Telegram" link: a plain link, no Telegram script or widget. www.nparks.gov.sg
+  // is the mountain-biking page the MTB popup and Layers row link to (check closures): a plain link.
+  const notContacted = new Set(['www.topografix.com', 'schema.org', 'github.com', 't.me', 'www.nparks.gov.sg']);
   const files = ['app.js', 'router.js', 'feedback.js', 'sw.js', 'index.html', 'feedback.html', 'what-we-collect.html'];
   const hosts = new Set(files.flatMap(file => [...read(file).matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(match => match[1].toLowerCase())));
   for (const host of hosts) {

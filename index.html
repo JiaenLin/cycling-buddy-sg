@@ -215,6 +215,7 @@
           </button>
         </div>
         <div id="rtFromResults" class="rt-results" hidden></div>
+        <div id="rtVias"></div>
         <button class="rt-swap" id="rtSwapBtn" type="button" aria-label="Swap start and destination" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v14M4.5 6.5 7 4l2.5 2.5M17 20V6M14.5 17.5 17 20l2.5-2.5"/></svg>
         </button>
@@ -223,11 +224,15 @@
           <input id="rtSearch" class="rt-input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Destination" aria-label="Destination: search a park, MRT station or Singapore postcode, or tap the map">
         </div>
       </div>
+      <button class="rt-addstop" id="rtAddStop" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Add stop
+      </button>
       <div id="rtScope" class="rt-scope">Set each point: current location <svg class="rt-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2.3" fill="currentColor" stroke="none"/></svg> · tap the map · search parks, MRT &amp; postcodes</div>
       <div id="rtMapHint" class="rt-maphint" hidden></div>
       <div id="rtChips" class="rt-chips" hidden></div>
       <div id="rtResults" class="rt-results" hidden></div>
-      <div id="rtHint" class="rt-hint" hidden>Search, tap the map, or pick a saved place to set your destination.</div>
+      <div id="rtHint" class="rt-hint" role="status" hidden>Search, tap the map, or pick a saved place to set your destination.</div>
       <div id="rtOptions" hidden></div>
       <div id="rtActionBar" class="rt-actionbar" hidden>
         <button class="btn primary rt-go" id="rtGoBtn">GO</button>
@@ -258,7 +263,7 @@
     <p>Everything for a Singapore ride on one map: the <b>7 Park Connector loops</b>, LTA's cycling paths, the Rail Corridor, every park &amp; nature reserve, and island-wide bike parking. Plan routes offline, check the rain &amp; air quality, find your nearest connector, and record your ride.</p>
     <p><b>What you can do</b></p>
     <ul>
-      <li><b>Plan a route offline</b> <span class="kbd">⦚</span> — tap a start &amp; destination for turn-by-turn that prefers park connectors and avoids expressways. You get a recommended route plus <b>Balanced</b> and <b>Fastest</b> options, and <b>bridges &amp; underpasses</b> appear as markers along the way.</li>
+      <li><b>Plan a route offline</b> <span class="kbd">⦚</span> — tap a start &amp; destination — or <b>Add stop</b> for a multi-stop trip — for turn-by-turn that prefers park connectors and avoids expressways. You get a recommended route plus <b>Balanced</b> and <b>Fastest</b> options, and <b>bridges &amp; underpasses</b> appear as markers along the way.</li>
       <li><b>Check weather &amp; air quality</b> <span class="kbd">⛅</span> — a live 2-hour rain forecast, the current temperature, UV index and PM2.5 for where you are, and an island rain-zone map (the <b>cloud</b> button, top-right).</li>
       <li><b>Find your nearest connector &amp; rack</b> <span class="kbd">📍</span> — one tap shows your position, the closest park connector, and the nearest bike parking.</li>
       <li><b>Follow your heading</b> <span class="kbd">➤</span> — the compass turns the map to face the way you're riding; twist two fingers to rotate any time.</li>
@@ -267,7 +272,8 @@
     </ul>
     <p><b>On the map</b></p>
     <ul>
-      <li>Tap anything — a path, park or rack — to identify it. Toggle any layer (loops, Rail Corridor, cycling paths, parks, bike parking, diversions) in the <b>Layers</b> panel.</li>
+      <li>Tap anything — a path, park or rack — to identify it. Toggle any layer (loops, Rail Corridor, cycling paths, mountain-bike trails, parks, bike parking, diversions) in the <b>Layers</b> panel.</li>
+      <li><span class="kbd">🚵</span> NParks MTB trails — off until you turn them on in <b>Layers</b>. Designated trails only: Chestnut Nature Park and Ketam on Pulau Ubin. Tap one for its length, Ketam's grade and a link to check NParks for closures.</li>
       <li><span class="kbd">P</span> Bike parking appears as you zoom in — solid <b>P</b> is sheltered, hollow is open-air; tap for the number of spaces.</li>
       <li><span class="kbd">⚠️</span> Diversions — a red glow with a caution marker flags a stretch affected by a closure; tap it for the official diversion map and follow on-site signage.</li>
     </ul>
@@ -279,7 +285,7 @@
       <details><summary>How do I install it on my phone?</summary><p>Open the site in your phone's browser and choose <b>Add to Home Screen</b> — the Share menu in Safari on iPhone, or the browser menu in Chrome on Android. It then runs full-screen and offline like a native app.</p></details>
       <details><summary>Do I need a helmet?</summary><p>Helmets are required by law when cycling on Singapore roads. The app prefers park connectors and avoids expressways, and shows a helmet reminder whenever a route has to use roads.</p></details>
     </div>
-    <p><b>Data &amp; maps</b><br>Park connectors (primary): NParks <i>Park Connector Loop</i> (data.gov.sg) — <span id="sheetKm">—</span> km, 7 loops. Rail Corridor: the former KTM railway heritage trail — <span id="sheetRailKm">—</span> km (dashed line; some stretches closed for improvement works, reopening 2027). Cycling paths (secondary): LTA <i>Cycling Path Network</i> — <span id="sheetCpnKm">—</span> km. Parks &amp; nature reserves: NParks via data.gov.sg — <span id="sheetParks">—</span> green spaces, <span id="sheetParkKm2">—</span> km² (playgrounds, fitness corners and grass verges in that dataset are left off — they're not cycling destinations). Bike parking: LTA <i>Bicycle Rack</i> — <span id="sheetRacks">—</span> racks, <span id="sheetSpaces">—</span> spaces. Cycling diversions (red glow + ⚠️ marker): loop stretches affected by a current closure — <span id="sheetClosure">—</span>; tap for the official map and always follow on-site signage. Weather &amp; air quality: NEA <i>2-hour forecast</i>, <i>air temperature</i>, <i>UV index</i> and <i>PM2.5</i> via data.gov.sg (live, refreshed as you ride). Routing, Rail Corridor, postcode search &amp; basemap: © OpenStreetMap contributors (ODbL); basemap hosting by OpenFreeMap. Postcode search covers addresses OpenStreetMap knows (partial cover of the full registry); unknown postcodes fall back to a park search or a map tap.</p>
+    <p><b>Data &amp; maps</b><br>Park connectors (primary): NParks <i>Park Connector Loop</i> (data.gov.sg) — <span id="sheetKm">—</span> km, 7 loops. Rail Corridor: the former KTM railway heritage trail — <span id="sheetRailKm">—</span> km (dashed line; some stretches closed for improvement works, reopening 2027). Cycling paths (secondary): LTA <i>Cycling Path Network</i> — <span id="sheetCpnKm">—</span> km. Mountain-bike trails: NParks-designated trails at Chestnut Nature Park and Ketam Mountain Bike Park, mapped from OpenStreetMap (ODbL) — <span id="sheetMtbKm">—</span> km; grades from Ketam's trail signs. Parks &amp; nature reserves: NParks via data.gov.sg — <span id="sheetParks">—</span> green spaces, <span id="sheetParkKm2">—</span> km² (playgrounds, fitness corners and grass verges in that dataset are left off — they're not cycling destinations). Bike parking: LTA <i>Bicycle Rack</i> — <span id="sheetRacks">—</span> racks, <span id="sheetSpaces">—</span> spaces. Cycling diversions (red glow + ⚠️ marker): loop stretches affected by a current closure — <span id="sheetClosure">—</span>; tap for the official map and always follow on-site signage. Weather &amp; air quality: NEA <i>2-hour forecast</i>, <i>air temperature</i>, <i>UV index</i> and <i>PM2.5</i> via data.gov.sg (live, refreshed as you ride). Routing, Rail Corridor, postcode search &amp; basemap: © OpenStreetMap contributors (ODbL); basemap hosting by OpenFreeMap. Postcode search covers addresses OpenStreetMap knows (partial cover of the full registry); unknown postcodes fall back to a park search or a map tap.</p>
     <p class="fine">Offline turn-by-turn prefers park connectors and avoids expressways. Your location stays on your device. Visits and weekly use are counted without names, device IDs or location — no cookies, no accounts. Basemap tiles cache as you view them, so revisited areas work offline.</p>
     <p class="fine"><a href="what-we-collect.html">What we collect</a> · <a href="what-we-collect.html#pledge">Our free-forever pledge</a> · <a href="https://t.me/cyclingbuddysg" target="_blank" rel="noopener" aria-label="Get updates on Telegram (opens in a new tab)">Get updates on Telegram</a></p>
     <p class="fine">Cycling Buddy SG <b>version 1.0</b> · Built by <a href="https://github.com/JiaenLin" target="_blank" rel="noopener">Lin Jiaen</a> · © 2026 Lin Jiaen · All rights reserved.<br>Enjoying the app? Share it with your kakis — tap the share button up top.</p>

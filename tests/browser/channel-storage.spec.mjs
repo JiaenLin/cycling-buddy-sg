@@ -14,10 +14,12 @@ async function serveChannelPaths(page) {
 }
 
 // Waits for the map 'load' event too: that handler sets mapLoaded and then runs resumeRec(), so any
-// ride-resume decision has been made before the test inspects it.
+// ride-resume decision has been made before the test inspects it. It also waits for every map source
+// to finish loading (map.loaded()): navigating away mid-load cancels the GeoJSON fetches, which WebKit
+// reports through MapLibre as console "Error" lines — a test race, not an app fault.
 async function gotoApp(page, pathname) {
   await page.goto(pathname, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => { try { return Boolean(map.getLayer('closed-marker')) && mapLoaded; } catch { return false; } });
+  await page.waitForFunction(() => { try { return Boolean(map.getLayer('closed-marker')) && mapLoaded && map.loaded(); } catch { return false; } });
 }
 
 const productionKeys = page => page.evaluate(() => Object.fromEntries(
@@ -26,6 +28,9 @@ const productionKeys = page => page.evaluate(() => Object.fromEntries(
 test('a preview-path page cannot read or overwrite production storage keys', async ({ page }) => {
   await serveChannelPaths(page);
   const errors = await openArtifact(page);   // fixture mocks; '/' is a local dev path → production keys
+  // openArtifact only waits for the first layers; let '/' finish loading (cpn.lines.geojson is 1.3 MB)
+  // before navigating, or WebKit logs the cancelled fetch as a console "Error".
+  await page.waitForFunction(() => { try { return mapLoaded && map.loaded(); } catch { return false; } });
   await gotoApp(page, '/cycling-buddy-sg/');
   expect(await page.evaluate(() => STORE_NS)).toBe('');
 

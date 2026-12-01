@@ -53,7 +53,8 @@
     "sources": {
       "pcn": { "capturedOn": "2025-10-01" },
       "cpn": { "capturedOn": "2025-07-01" },
-      "rail": { "capturedOn": "2026-07-17" }
+      "rail": { "capturedOn": "2026-07-17" },
+      "mtb": { "capturedOn": "2026-08-22", "warnAfterDays": 180, "failAfterDays": 365 }
     }
   },
   "closures": {
@@ -85,5 +86,28 @@
     "licence": "OpenStreetMap ODbL; NParks/LTA cycling network under the Singapore Open Data Licence",
     "snapshotAt": "2026-07-22",
     "note": "Route-annotation SPANS (each crossing's two ends [lng1,lat1,lng2,lat2(,name)]; bridges over rivers/canals spanned by their OSM bridge=yes way, road underpasses on the PCN spanned by the tunnel way), not a map layer. Derived artifact needing a live Overpass fetch, so like graph.json it is not reproducible from the repository alone; the committed snapshot is the reviewed one."
+  },
+  "mtb": {
+    "output": "data/mtb.lines.geojson + data/mtb.meta.json",
+    "builder": "build/build_mtb.mjs",
+    "base": "OpenStreetMap via Overpass (relation route=mtb; way mtb:scale OR mtb:scale:imba), kept only where at least 90% of a feature lies inside an NParks-designated mountain-bike area: Chestnut Nature Park (its polygon in data/parks.polys.geojson) and Ketam Mountain Bike Park (a tight box, KETAM_BOX in the builder)",
+    "designation": [
+      "https://www.nparks.gov.sg/visit/activities/mountain-biking",
+      "https://www.nparks.gov.sg/visit/parks/chestnut-nature-park/activities/mountain-biking",
+      "https://pulau-ubin.nparks.gov.sg/activities/cycling/"
+    ],
+    "licence": "OpenStreetMap ODbL",
+    "snapshotAt": "2026-08-22",
+    "derivedOn": "2026-12-01",
+    "rebuild": "node build/build_mtb.mjs --snapshot data/mtb.lines.geojson re-derives both files from the reviewed snapshot offline and reproduces them byte for byte (tests/node/mtb-layer.test.mjs); a live Overpass rebuild is a new snapshot and needs review",
+    "page": "https://www.openstreetmap.org/relation/1994005",
+    "osmRelations": [1994005],
+    "productionSha256": "ea517ce46ee5aff13e0a4f95257e1980bd29a0c67a021c3cd6f17b27cbbff4fd",
+    "attribution": "About sheet, Data & maps paragraph: NParks-designated trails mapped from OpenStreetMap (ODbL); the same paragraph credits © OpenStreetMap contributors",
+    "grades": "Ketam only, from each trail's signed IMBA name (Blue Square / Black Diamond / Double Black Diamond) in NParks' wording; NParks publishes no per-trail grade for Chestnut (only easy to extremely difficult across the 8.2 km), so Chestnut sections are grade null (unknown). OSM mtb:scale tags are not used.",
+    "reviewedOn": "2026-12-01",
+    "review": "CEO decision 2026-12-01: designated NParks trails only, layer off by default, popup and Layers row link to NParks to check closures (none hard-coded). Re-derived from the 2026-08-22 snapshot: 41 -> 33 features; dropped Gangsa Loop and Gangsa Trail (r1994023, r1994006; Zhenghua), the Dairy Farm Nature Park route (r21066055) and five unnamed sections outside Chestnut (w48842970, w356589291, w48842969, w258513192, w488968899). Kept 9.7 km at Chestnut and 7.1 km at Ketam (NParks quotes 8.2 km and 10 km, so OSM is incomplete at Ketam). Not verified on the ground. Open question for the founder: NParks also describes a 7 km 'Bukit Timah Mountain Bike Trail' (https://www.nparks.gov.sg/visit/parks/bukit-timah-nature-reserve/activities/mountain-biking); it is excluded pending a decision.",
+    "delivery": "Supplemental runtime asset: fetched with the map and cached by the service worker on first use, not precached in the eager offline shell.",
+    "note": "Off-road mountain-bike layer of NParks-designated trails only. The whitelist, not OSM tagging, decides what is shown; mis-tagged or unofficial trails elsewhere never reach the map."
   }
 }
