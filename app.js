@@ -169,6 +169,10 @@ function mtbPopupHtml(f){
 
 function addLayers(){
   const dark = isDark();
+  // Every line layer below shares this spec shape: round joins, round caps unless given, an optional
+  // filter and an optional visibility (layers without one start visible). Added once, in call order.
+  const line = (id, source, paint, vis, filter, cap) => { if(!map.getLayer(id)) map.addLayer({id, type:'line', source, ...(filter?{filter}:{}),
+    layout:{'line-join':'round', 'line-cap':cap||'round', ...(vis?{visibility:vis}:{})}, paint}); };
 
   // Parks & nature reserves — added first so they sit at the bottom: an area wash under every
   // line. Reserves get the same hue at a heavier opacity (more green = wilder), which keeps the
@@ -198,31 +202,26 @@ function addLayers(){
   const cpnVis = VIS.cpn ? 'visible' : 'none';
 
   // Secondary network: LTA cycling paths — drawn beneath the park connectors so the PCN stays dominant
-  if(!map.getLayer('cpn-casing')) map.addLayer({id:'cpn-casing',type:'line',source:'cpn',
-    layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnCasing,'line-width':wCpnC,'line-opacity':0.75}});
-  if(!map.getLayer('cpn-line')) map.addLayer({id:'cpn-line',type:'line',source:'cpn',
-    layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9}});
+  line('cpn-casing','cpn',{'line-color':cpnCasing,'line-width':wCpnC,'line-opacity':0.75},cpnVis);
+  line('cpn-line','cpn',{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9},cpnVis);
 
   // Rideable-network gap-fill: OSM cycling paths the router can use that the LTA layer doesn't draw.
   // Rendered identically to the LTA cycling paths (same colour, casing, widths) and toggled with them,
   // so the map shows everything you can actually ride. Source: data/rideable.lines.geojson (ODbL).
   if(!map.getSource('rideable')) map.addSource('rideable',{type:'geojson',data:'data/rideable.lines.geojson'});
-  if(!map.getLayer('rideable-casing')) map.addLayer({id:'rideable-casing',type:'line',source:'rideable',
-    layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnCasing,'line-width':wCpnC,'line-opacity':0.75}});
-  if(!map.getLayer('rideable-line')) map.addLayer({id:'rideable-line',type:'line',source:'rideable',
-    layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9}});
+  line('rideable-casing','rideable',{'line-color':cpnCasing,'line-width':wCpnC,'line-opacity':0.75},cpnVis);
+  line('rideable-line','rideable',{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9},cpnVis);
 
   // Mountain-bike trails (OSM; not routable): solid = named route, dashed = graded singletrack. Above the
   // cycling paths, below the PCN. The GeoJSON is a runtime asset, kept out of the eager offline shell.
   const mtbColor = getVar('--mtb') || (dark ? '#FB6E3C' : '#C2410C');
   const wMtb  = ['interpolate',['linear'],['zoom'], 11,1.2, 14,2.4, 17,4.2];
   const wMtbC = ['interpolate',['linear'],['zoom'], 11,2.6, 14,4.2, 17,6.6];
-  const mtbLine = (id,cap,paint,kind) => { if(!map.getLayer(id)) map.addLayer({id,type:'line',source:'mtb',...(kind?{filter:['==',['get','kind'],kind]}:{}),
-    layout:{'line-join':'round','line-cap':cap,'visibility':VIS.mtb?'visible':'none'}, paint}); };
+  const mtbVis = VIS.mtb ? 'visible' : 'none';
   if(!map.getSource('mtb')) map.addSource('mtb',{type:'geojson',data:'data/mtb.lines.geojson'});
-  mtbLine('mtb-casing','round',{'line-color':casing,'line-width':wMtbC,'line-opacity':0.7});
-  mtbLine('mtb-trail','butt',{'line-color':mtbColor,'line-width':wMtb,'line-dasharray':[1.6,1.2],'line-opacity':0.95},'trail');
-  mtbLine('mtb-route','round',{'line-color':mtbColor,'line-width':wMtb,'line-opacity':0.95},'route');
+  line('mtb-casing','mtb',{'line-color':casing,'line-width':wMtbC,'line-opacity':0.7},mtbVis);
+  line('mtb-trail','mtb',{'line-color':mtbColor,'line-width':wMtb,'line-dasharray':[1.6,1.2],'line-opacity':0.95},mtbVis,['==',['get','kind'],'trail'],'butt');
+  line('mtb-route','mtb',{'line-color':mtbColor,'line-width':wMtb,'line-opacity':0.95},mtbVis,['==',['get','kind'],'route']);
 
   // Rail Corridor: the former KTM railway (heritage trail) — a distinct dashed "sleeper" line, above CPN, below the park connectors
   const railColor = getVar('--rail') || (dark ? '#DDD2C0' : '#4A3226');
@@ -230,18 +229,13 @@ function addLayers(){
   const wRailC = ['interpolate',['linear'],['zoom'], 10,3.4, 13,5.0, 16,7.6];
   const railVis = VIS.rail ? 'visible' : 'none';
   if(!map.getSource('rail')) map.addSource('rail',{type:'geojson',data:'data/rail.lines.geojson'});
-  if(!map.getLayer('rail-casing')) map.addLayer({id:'rail-casing',type:'line',source:'rail',
-    layout:{'line-join':'round','line-cap':'round','visibility':railVis}, paint:{'line-color':casing,'line-width':wRailC,'line-opacity':0.9}});
-  if(!map.getLayer('rail-open')) map.addLayer({id:'rail-open',type:'line',source:'rail',filter:['==',['get','status'],'open'],
-    layout:{'line-join':'round','line-cap':'butt','visibility':railVis}, paint:{'line-color':railColor,'line-width':wRail,'line-dasharray':[2.4,1.2]}});
-  if(!map.getLayer('rail-closed')) map.addLayer({id:'rail-closed',type:'line',source:'rail',filter:['==',['get','status'],'closed'],
-    layout:{'line-join':'round','line-cap':'butt','visibility':railVis}, paint:{'line-color':railColor,'line-width':wRail,'line-dasharray':[1,2.2],'line-opacity':0.55}});
+  line('rail-casing','rail',{'line-color':casing,'line-width':wRailC,'line-opacity':0.9},railVis);
+  line('rail-open','rail',{'line-color':railColor,'line-width':wRail,'line-dasharray':[2.4,1.2]},railVis,['==',['get','status'],'open'],'butt');
+  line('rail-closed','rail',{'line-color':railColor,'line-width':wRail,'line-dasharray':[1,2.2],'line-opacity':0.55},railVis,['==',['get','status'],'closed'],'butt');
 
   // Primary network: park connectors
-  if(!map.getLayer('pcn-casing')) map.addLayer({id:'pcn-casing',type:'line',source:'pcn',filter:loopFilter(),
-    layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':casing,'line-width':wCase,'line-opacity':0.9}});
-  if(!map.getLayer('pcn-line')) map.addLayer({id:'pcn-line',type:'line',source:'pcn',filter:loopFilter(),
-    layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':colorExpr,'line-width':wLine}});
+  line('pcn-casing','pcn',{'line-color':casing,'line-width':wCase,'line-opacity':0.9},0,loopFilter());
+  line('pcn-line','pcn',{'line-color':colorExpr,'line-width':wLine},0,loopFilter());
 
   // Cycling closures / diversions. We DON'T reroute or trace the schematic official detour (that
   // was wrong twice). Instead we flag the affected stretch of the existing loop: a red "diversion
@@ -252,27 +246,20 @@ function addLayers(){
   const closuresVis = VIS.closures ? 'visible' : 'none';
   // A translucent red highlight over the affected pink stretch (drawn on top → the pink glows red).
   // Deliberately no line-blur / no extreme width: kept to normal line params like every other layer.
-  if(!map.getLayer('risk-glow')) map.addLayer({id:'risk-glow',type:'line',source:'closures',filter:['==',['get','kind'],'risk'],
-    layout:{'line-join':'round','line-cap':'round','visibility':closuresVis},
-    paint:{'line-color':closedGlow,
-      'line-width':['interpolate',['linear'],['zoom'],11,5,14,10,17,16],
-      'line-opacity':0.45}});
+  line('risk-glow','closures',{'line-color':closedGlow,'line-width':['interpolate',['linear'],['zoom'],11,5,14,10,17,16],'line-opacity':0.45},
+    closuresVis,['==',['get','kind'],'risk']);
 
   if(!map.getLayer('near-line')) map.addLayer({id:'near-line',type:'line',source:'nearest',filter:['==','$type','LineString'],
     paint:{'line-color': dark?'#EAF2ED':'#15211B','line-width':2,'line-dasharray':[1,2],'line-opacity':0.7}});
   if(!map.getLayer('near-pt')) map.addLayer({id:'near-pt',type:'circle',source:'nearest',filter:['==','$type','Point'],
     paint:{'circle-radius':5,'circle-color':['get','color'],'circle-stroke-width':2,'circle-stroke-color': dark?'#141D19':'#ffffff'}});
-  if(!map.getLayer('track-line')) map.addLayer({id:'track-line',type:'line',source:'track',
-    layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':getVar('--rec'),'line-width':5,'line-opacity':0.95}});
+  line('track-line','track',{'line-color':getVar('--rec'),'line-width':5,'line-opacity':0.95});
 
   // planned route — on top of everything
   if(!map.getSource('route')) map.addSource('route',{type:'geojson',data:emptyFC()});
-  if(!map.getLayer('route-casing')) map.addLayer({id:'route-casing',type:'line',source:'route',
-    layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':dark?'#04202e':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,6,16,12],'line-opacity':0.95}});
-  if(!map.getLayer('route-line')) map.addLayer({id:'route-line',type:'line',source:'route',
-    layout:{'line-join':'round','line-cap':'round'}, paint:{
-      'line-color':['match',['get','kind'], 'road', ROUTE_ROAD, 'foot', ROUTE_FOOT, getVar('--accent')],
-      'line-width':['interpolate',['linear'],['zoom'],11,3.5,16,7.5]}});
+  line('route-casing','route',{'line-color':dark?'#04202e':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,6,16,12],'line-opacity':0.95});
+  line('route-line','route',{'line-color':['match',['get','kind'], 'road', ROUTE_ROAD, 'foot', ROUTE_FOOT, getVar('--accent')],
+    'line-width':['interpolate',['linear'],['zoom'],11,3.5,16,7.5]});
   // direction arrowheads along the route, shown in navigation overview (nav stage 2)
   if(!map.hasImage('nav-arrow')){
     const s=20, cv=document.createElement('canvas'); cv.width=cv.height=s; const cx=cv.getContext('2d');
