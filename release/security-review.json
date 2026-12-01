@@ -2,18 +2,60 @@
   "schemaVersion": 1,
   "reviewedAt": "2026-07-18",
   "reviewer": "repository owner",
-  "scope": "Static PWA, release automation, development dependencies, vendored runtime, data and live endpoints",
+  "scope": "Static PWA, community feedback Cloudflare Worker + D1, release automation, development dependencies, vendored runtime, data and live endpoints",
   "results": {
     "npmAudit": "0 known vulnerabilities at review time",
     "runtimePackages": 0,
     "vendoredChecksums": "verified",
     "secretScan": "pass",
     "threatModel": "docs/security/THREAT_MODEL.md",
-    "cspAssessment": "docs/security/CSP_ASSESSMENT.md"
+    "cspAssessment": "docs/security/CSP_ASSESSMENT.md",
+    "feedbackWorkerTests": "tests/node/feedback-worker.test.mjs (runs offline in npm run verify:unit)"
+  },
+  "feedbackWorker": {
+    "addedAt": "2026-12-01",
+    "status": "Drafted with the rate-limit and bearer-token hardening; pending owner sign-off and manual deploy",
+    "source": "worker/index.mjs",
+    "deployChecklist": "worker/README.md",
+    "platform": "Cloudflare Workers + D1 (Workers Free plan); deployed by hand, never by CI",
+    "publicEndpoints": ["POST /api/feedback", "GET /api/feedback (approved only)", "POST /api/feedback/:id/vote"],
+    "ownerEndpoints": ["GET /api/admin/feedback", "POST /api/admin/feedback/:id"],
+    "stores": {
+      "feedback": "Rider-drawn GeoJSON Point or LineString (location data, <=400 points, inside Singapore), note (<=2000 chars), optional rating, optional display name, app version, moderation status, created time",
+      "vote": "Feedback id, random per-browser device token, created time",
+      "rate_limit": "Scope plus first 64 bits of HMAC-SHA256(secret, scope, UTC day, IPv4 address or IPv6 /64), window expiry, count; never the raw IP"
+    },
+    "notStored": ["IP address", "user agent", "email or account", "device location", "ride trace"],
+    "publicFields": ["id", "createdAt", "kind", "geometry", "note", "rating", "contributor"],
+    "retention": {
+      "rate_limit": "Deleted by the hourly cron trigger after the window ends",
+      "feedback": "Until the owner deletes it; no automatic expiry",
+      "vote": "Until the parent feedback item is deleted",
+      "deletedRows": "Recoverable via D1 Time Travel for its restore window, then gone"
+    },
+    "abuseControls": [
+      "10 submissions per network per hour; 300 submissions per UTC day overall; 60 votes per network per hour; 429 with Retry-After and a friendly message",
+      "32 KiB body cap (1 KiB for votes), JSON content type only",
+      "Schema validation: kind, note and name length, geometry type, vertex cap and Singapore bounds; only {type, coordinates} is stored",
+      "Moderation before publish; public feed rendered as text",
+      "Fails closed (503) when no secret is configured for the IP hash"
+    ],
+    "authentication": "ADMIN_KEY Wrangler secret sent only as Authorization: Bearer, compared in constant time; ?key= is refused with 400; CORS never allows the Authorization header",
+    "corsAllowedOrigins": ["https://jiaenlin.github.io", "https://cyclingbuddysg.com", "https://preview.cyclingbuddysg.com"],
+    "corsPolicy": "Exact match, no wildcards (ALLOWED_ORIGINS in worker/index.mjs); any other Origin, including localhost and null, gets 403 before D1 access; requests without Origin (curl) are served without CORS headers. CORS is not authentication.",
+    "requiredOwnerActions": [
+      "Rotate ADMIN_KEY: the previous design sent it in URLs",
+      "Apply worker/migrations/0001_rate_limit.sql before deploying"
+    ]
   },
   "acceptedRisks": [
     "GitHub Pages cannot send a report-only Content-Security-Policy header; meta enforcement is deferred until the documented compatibility test passes.",
-    "Basemap tile requests reveal viewed map tiles to OpenFreeMap; precise browser geolocation is never added to a URL or telemetry event by this application."
+    "Basemap tile requests reveal viewed map tiles to OpenFreeMap; precise browser geolocation is never added to a URL or telemetry event by this application.",
+    "Feedback geometry is rider-drawn location data stored in Cloudflare D1 and published only after owner approval; pending and rejected items are retained until the owner deletes them.",
+    "Feedback rate limits are per network, so riders behind one carrier-grade NAT share them, and a distributed flood can exhaust the global daily submission cap until the next UTC day.",
+    "The public feedback feed (GET) is not rate-limited; a sustained flood could exhaust the D1 free-tier read quota until it resets.",
+    "The feedback moderation key is a single shared secret without a second factor, and failed attempts are not throttled; its strength rests on a long random value.",
+    "Each GoatCounter request necessarily reveals the IP address and user-agent to GoatCounter in transit (GoatCounter documents that it never stores them). Events carry only a fixed name from release/health-privacy.json; the weekly-active/retention events add no identifier, are sent without a session, and keep only two ISO-week strings in localStorage (docs/data/METRICS.md)."
   ],
   "tier3Rule": "Every Tier 3 update must update this review when trust boundaries, data flows, dependencies, permissions, analytics, routing or service-worker behaviour change."
 }

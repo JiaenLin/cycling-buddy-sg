@@ -471,6 +471,26 @@ test('the locate FAB exits location mode in one tap, clearing the nearest line a
   expect(errors).toEqual([]);
 });
 
+test('a locate tapped before the first map fit keeps its lock and stays on the rider', async ({ page }) => {
+  // The first fit waits for map load + pcn.meta.json. Hold that file until location is locked, so the
+  // fit lands afterwards — on a slow cold start it used to drop ACTIVE_LOCK to BACKGROUND and jump the
+  // camera back to the whole island (and made the locate-FAB test above flaky).
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/data/pcn.meta.json', async route => { await held; await route.continue(); });
+  const errors = await openArtifact(page);
+  await page.getByRole('button', { name: 'Find my location' }).click();
+  await expect.poll(() => page.evaluate(() => geo._watchState)).toBe('ACTIVE_LOCK');
+  release();
+  await expect.poll(() => page.evaluate(() => fitted)).toBe(true);
+  await expect.poll(() => page.evaluate(() => geo._watchState)).toBe('ACTIVE_LOCK');
+  await expect(page.locator('#locBtn')).toHaveClass(/active/);
+  await expect.poll(() => page.evaluate(() => {
+    const c = map.getCenter(); return Math.hypot(c.lng - 103.85, c.lat - 1.30) < 0.02 && map.getZoom() > 12;
+  })).toBe(true);                                                    // still framed on the rider, not the island
+  expect(errors).toEqual([]);
+});
+
 test('GO-mode facing direction auto-corrects toward the GPS course after sustained compass drift', async ({ page }) => {
   const errors = await openArtifact(page);
   // Following and moving due-east (GPS course 90°), but the compass reads 140° — a steady 50° drift.
@@ -617,6 +637,40 @@ test('renders a shareable route image (PNG)', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('weekly-active counting: one active-week per device per week, event names only, no referrer', async ({ page }) => {
+  const errors = await openArtifact(page);
+  const sent = () => page.evaluate(() => window.__gc.map(hit => hit.path));
+  await page.evaluate(() => {
+    window.__gc = [];
+    window.goatcounter = { count: hit => window.__gc.push(hit) };
+    localStorage.removeItem(storeKey('cbsg.active'));
+  });
+  // a planned route is a qualifying action: the first one of the week also opens the device's cohort
+  await page.getByRole('button', { name: 'Plan a ride' }).click();
+  await page.evaluate(() => { handleRouteClick([103.7859, 1.4370]); handleRouteClick([103.9040, 1.4043]); });
+  await expect.poll(sent).toEqual(['route-planned', 'active-week', 'first-active']);
+  const hits = await page.evaluate(() => window.__gc);
+  expect(hits[0]).toEqual({ path: 'route-planned', title: 'route-planned', event: true, referrer: '' });
+  expect(hits[1]).toEqual({ path: 'active-week', title: 'active-week', event: true, referrer: '', no_session: true });
+  // the fixed test clock (2026-07-18T10:00Z, Saturday 18:00 in Singapore) is ISO week 2026-W29
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem(storeKey('cbsg.active')))))
+    .toEqual({ last: '2026-W29', first: '2026-W29' });
+  // starting and saving a ride in the same week sends only the ride's own event
+  await page.evaluate(() => {
+    window.__gc.length = 0;
+    setLocActive(true); startRec();
+    onPos({ coords: { latitude: 1.3000, longitude: 103.8000, accuracy: 5, speed: 4 }, timestamp: 1_000 });
+    onPos({ coords: { latitude: 1.3005, longitude: 103.8005, accuracy: 5, speed: 4 }, timestamp: 2_000 });
+    stopRec();
+  });
+  expect(await sent()).toEqual(['ride-saved']);
+  // on a device with no stored week, starting a ride on its own makes it active
+  await page.evaluate(() => { window.__gc.length = 0; localStorage.removeItem(storeKey('cbsg.active')); startRec(); });
+  expect(await sent()).toEqual(['active-week', 'first-active']);
+  await page.evaluate(() => stopRec());
+  expect(errors).toEqual([]);
+});
+
 test('an in-progress ride survives a reload (crash recovery)', async ({ page }) => {
   const errors = await openArtifact(page);
   await page.evaluate(() => {
@@ -715,6 +769,48 @@ test('feedback page queues a comment on the device when the service is unreachab
   // resulting console message is browser-specific noise. The queue behaviour above is the real check.
 });
 
+test('feedback page shows the rate-limit message, keeps a 429ed submission queued and lets a 429ed vote retry', async ({ page }) => {
+  await openFeedback(page);
+  const limited = message => ({ status: 429, contentType: 'application/json', headers: { 'retry-after': '3000' },
+    body: JSON.stringify({ error: 'rate_limited', message, retryAfter: 3000 }) });
+  const item = { id: 'f1', createdAt: Date.now() - 3600000, kind: 'comment', geometry: null, note: 'Shaded path', rating: null, contributor: null };
+  await page.route('**/api/feedback', route => route.fulfill(route.request().method() === 'POST'
+    ? limited('Too many submissions from your network right now. Please try again in about 50 minutes.')
+    : { status: 200, contentType: 'application/json', body: JSON.stringify({ items: [item] }) }));
+  await page.route('**/api/feedback/*/vote', route => route.fulfill(limited('Too many votes from your network right now. Please try again in about 50 minutes.')));
+  await page.click('.fb-mode[data-mode="comment"]');
+  await page.fill('#fbNote', 'Please add the new canal connector');
+  await page.click('#fbSubmit');
+  await expect(page.locator('#fbStatus')).toContainText('Too many submissions from your network');
+  await expect(page.locator('#fbStatus')).toContainText('Saved on your device');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cbsg.fbqueue') || '[]'))).toHaveLength(1);
+  await page.click('#fbCardDone');
+  await page.click('#tabFeed');
+  const vote = page.locator('#fbList .fb-fcard .fb-vote').first();
+  await vote.click();
+  await expect(page.locator('#fbToast')).toContainText('Too many votes from your network');
+  await expect(vote).toBeEnabled();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cbsg.voted') || '[]'))).toEqual([]);
+  // Deliberate 429 responses produce browser-specific console noise, so no console-error assertion.
+});
+
+test('feedback page keeps the draft and explains why when the service rejects a submission', async ({ page }) => {
+  await openFeedback(page);
+  await page.route('**/api/feedback', route => route.fulfill(route.request().method() === 'POST'
+    ? { status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'outside_singapore', message: 'That location is outside Singapore. Please draw within Singapore.' }) }
+    : { status: 200, contentType: 'application/json', body: '{"items":[]}' }));
+  await page.click('.fb-mode[data-mode="pin"]');
+  await page.evaluate(() => map.fire('click', { lngLat: { lng: 104.3, lat: 1.30 } }));
+  await page.fill('#fbNote', 'Pin across the strait');
+  await page.click('#fbSubmit');
+  await expect(page.locator('#fbStatus')).toContainText('outside Singapore');
+  await expect(page.locator('#fbStatus')).toHaveClass(/err/);
+  await expect(page.locator('#fbNote')).toHaveValue('Pin across the strait');
+  await expect(page.locator('#fbSubmit')).toBeEnabled();
+  await expect(page.locator('#fbCard')).toBeHidden();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cbsg.fbqueue') || '[]'))).toHaveLength(0);
+});
+
 test('community feed renders approved items as text (never HTML) and records a per-device vote', async ({ page }) => {
   const errors = await openFeedback(page);
   const item = { id: 'f1', createdAt: Date.now() - 3600000, kind: 'path', geometry: null, note: 'Nice <img src=x onerror=alert(1)> canal path', rating: null, contributor: '<b>Rider</b>' };
@@ -733,4 +829,56 @@ test('community feed renders approved items as text (never HTML) and records a p
   await expect(card.locator('.fb-vote')).toContainText('Thanks');
   expect(voteBody).toContain('device');
   expect(errors).toEqual([]);
+});
+
+test('About links to the What we collect page: pledge, Chinese section, back to the map, no third-party requests', async ({ page }) => {
+  const errors = await openArtifact(page);
+  await page.getByRole('button', { name: 'About this map' }).click();
+  // Telegram updates: a plain link that opens a new tab (no Telegram script or widget is loaded)
+  const telegram = page.locator('#sheet').getByRole('link', { name: 'Get updates on Telegram (opens in a new tab)' });
+  await expect(telegram).toBeVisible();
+  await expect(telegram).toHaveAttribute('href', 'https://t.me/cyclingbuddysg');
+  await expect(telegram).toHaveAttribute('target', '_blank');
+  await expect(telegram).toHaveAttribute('rel', /\bnoopener\b/);
+  await page.locator('#sheet').getByRole('link', { name: 'What we collect' }).click();
+  await expect(page).toHaveURL(/\/what-we-collect\.html$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What we collect');
+  await expect(page.locator('#pledge')).toContainText('no sign-in');
+  for (const event of ['route-planned', 'ride-saved', 'gpx-export', 'share', 'share-image', 'install',
+    'active-week', 'first-active', 'retained-w4']) {
+    await expect(page.locator('#en code', { hasText: new RegExp(`^${event}$`) })).toHaveCount(1);
+  }
+  await expect(page.locator('#zh')).toHaveAttribute('lang', 'zh-Hans');
+  await expect(page.locator('#zh h2')).toHaveText('我们收集什么');
+  await expect(page.locator('#zh-pledge')).toContainText('不用登录');
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  // The privacy page itself talks to nobody but the host serving the app (reload so the map's own
+  // requests from before the navigation can't be counted).
+  const requests = [];
+  page.on('request', request => requests.push(request.url()));
+  await page.reload({ waitUntil: 'load' });
+  expect(requests.length).toBeGreaterThan(0);
+  expect(requests.filter(url => new URL(url).origin !== new URL(page.url()).origin)).toEqual([]);
+  await page.getByRole('link', { name: 'Back to the map' }).first().click();
+  await expect(page).toHaveURL(/\/index\.html$/);
+  expect(errors).toEqual([]);
+});
+
+test('the feedback page background follows the theme (dark, not the light fallback)', async ({ page }) => {
+  await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch {} });
+  const errors = await openFeedback(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const backgrounds = () => page.evaluate(() => [document.body, document.querySelector('.fb-top')]
+    .map(element => getComputedStyle(element).backgroundColor));
+  await expect.poll(backgrounds).toEqual(['rgb(14, 22, 19)', 'rgb(14, 22, 19)']);   // dark --map
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+  await expect.poll(backgrounds).toEqual(['rgb(246, 247, 245)', 'rgb(246, 247, 245)']); // light unchanged
+  expect(errors).toEqual([]);
+});
+
+test('the What we collect page follows the theme saved in the map', async ({ page }) => {
+  await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch {} });
+  await page.goto('/what-we-collect.html', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(14, 22, 19)'); // dark --map
 });

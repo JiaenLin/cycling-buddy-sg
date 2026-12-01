@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -5,6 +6,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { evaluateHealth, updateLoopCount } from './health-evaluator.mjs';
+import { releaseAssetsAtCommit } from './release-manifest.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -12,26 +14,59 @@ const after = flag => {
   const index = args.indexOf(flag);
   return index >= 0 ? args[index + 1] : null;
 };
-const baseUrl = new URL(after('--url') || process.env.HEALTH_URL || 'https://jiaenlin.github.io/cycling-buddy-sg/');
+const production = JSON.parse(fs.readFileSync(path.join(root, 'release', 'channels.json'), 'utf8')).channels.production;
+const baseUrl = new URL(after('--url') || process.env.HEALTH_URL || production.url);
 if (!baseUrl.pathname.endsWith('/')) baseUrl.pathname += '/';
 const output = path.resolve(after('--output') || path.join(root, '.artifacts', 'production-health.json'));
-const reliability = JSON.parse(fs.readFileSync(path.join(root, 'release', 'reliability-objectives.json'), 'utf8'));
-const configuredBaseline = path.join(root, 'release', 'baselines', `${reliability.referenceRelease}.json`);
-const baselinePath = path.resolve(after('--baseline') || configuredBaseline);
-const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
 const channel = after('--channel') || process.env.HEALTH_CHANNEL || 'stable';
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 const statusClass = status => `${Math.floor(status / 100)}xx`;
 const rounded = value => Math.max(0, Math.round(value / 10) * 10);
+const git = command => execFileSync('git', ['-C', root, ...command], {
+  encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
+}).trim();
+
+// The exact commit currently on the production branch, asked of the remote each run so neither a
+// stale local ref nor a hand-pinned baseline can drift from what was actually promoted.
+function productionBranchCommit() {
+  const remote = `https://github.com/${production.repository}.git`;
+  const ref = `refs/heads/${production.branch}`;
+  const commit = git(['ls-remote', remote, ref]).split(/\s+/)[0];
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`could not resolve ${production.repository} ${ref}`);
+  try {
+    git(['cat-file', '-e', `${commit}^{commit}`]);
+  } catch {
+    // CI checks out a shallow clone; only deepen a repository that is already shallow.
+    const shallow = git(['rev-parse', '--is-shallow-repository']) === 'true';
+    git(['fetch', '--quiet', '--no-tags', ...(shallow ? ['--depth=1'] : []), remote, ref]);
+  }
+  return commit;
+}
+
+// Expected assets: by default the release manifest of the production-branch commit. --commit (or
+// HEALTH_COMMIT) checks a deployment against another exact SHA, e.g. a preview candidate;
+// --baseline still accepts an approved manifest file from release/baselines/.
+function expectedRelease() {
+  const baselineFile = after('--baseline');
+  if (baselineFile) {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(baselineFile), 'utf8'));
+    return { id: manifest.release.id, commit: manifest.release.candidateCommit, assets: manifest.assets };
+  }
+  const commit = after('--commit') || process.env.HEALTH_COMMIT || productionBranchCommit();
+  return releaseAssetsAtCommit(commit);
+}
+
+const expected = expectedRelease();
+process.stderr.write(`Expected release ${expected.id} @ ${expected.commit}: ${Object.keys(expected.assets).length} assets\n`);
 
 const report = {
   schemaVersion: 1,
   observedAt: new Date().toISOString(),
-  release: baseline.release.id,
+  release: expected.id,
   channel,
   checks: {
     appLoad: { ok: false, durationMs: null },
-    requiredAssets: { ok: false, expected: Object.keys(baseline.assets).length, available: 0, hashMismatches: 0 },
+    requiredAssets: { ok: false, expected: Object.keys(expected.assets).length, available: 0, hashMismatches: 0 },
     serviceWorker: { ok: false, installed: false, updateLoops: 0 },
     routing: { ok: false, durationMs: null },
     clientErrors: { ok: true, count: 0, codes: [] },
@@ -46,17 +81,24 @@ async function fetchWithTimeout(url, timeoutMs = 20000) {
 async function checkAssets() {
   let available = 0;
   let hashMismatches = 0;
-  for (const [file, expected] of Object.entries(baseline.assets)) {
+  for (const [file, asset] of Object.entries(expected.assets)) {
     try {
       const response = await fetchWithTimeout(new URL(file, baseUrl));
-      if (!response.ok) continue;
+      if (!response.ok) {
+        process.stderr.write(`ASSET_MISSING  ${file} (${statusClass(response.status)})\n`);
+        continue;
+      }
       available += 1;
       const bytes = Buffer.from(await response.arrayBuffer());
-      if (sha256(bytes) !== expected.sha256) hashMismatches += 1;
+      if (sha256(bytes) !== asset.sha256) {
+        hashMismatches += 1;
+        process.stderr.write(`ASSET_HASH_MISMATCH  ${file}\n`);
+      }
     } catch {
-      // The finite aggregate below is intentionally the only persisted signal.
+      process.stderr.write(`ASSET_MISSING  ${file} (network-error)\n`);
     }
   }
+  // Public asset paths go to the log only; the finite aggregate below is the persisted signal.
   Object.assign(report.checks.requiredAssets, {
     ok: available === report.checks.requiredAssets.expected && hashMismatches === 0,
     available,

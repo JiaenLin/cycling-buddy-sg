@@ -3,7 +3,10 @@
   "service": "Cycling Buddy SG",
   "observationWindowDays": 28,
   "syntheticCadenceHours": 6,
-  "referenceRelease": "cbsg-v21",
+  "expectedAssets": {
+    "source": "production-branch",
+    "rule": "Expected asset hashes are derived on every run from the release manifest (sw.js SHELL_ASSETS plus release/deployment-assets.json) of the exact commit on the production branch named in release/channels.json, so the monitor follows each fast-forward promotion with no hand-pinned baseline. requiredAssets.minimumAvailable is only a floor against an empty or truncated derived manifest; it must not exceed the current release's asset count."
+  },
   "objectives": {
     "appLoad": { "targetPercent": 99.9, "maxDurationMs": 12000, "critical": true },
     "requiredAssets": { "targetPercent": 100, "minimumAvailable": 32, "maximumHashMismatches": 0, "critical": true },

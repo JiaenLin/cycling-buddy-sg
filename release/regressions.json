@@ -25,6 +25,17 @@
       "status": "closed"
     },
     {
+      "id": "NM-2026-12-01-stale-health-baseline",
+      "kind": "near-miss",
+      "detectedAt": "2026-12-01",
+      "summary": "The six-hourly production health check compared live assets with the hand-pinned cbsg-v21 baseline, so every run from v22 onward was critical (14 hash mismatches against v49) and production had no usable alert signal for months.",
+      "escapedToProduction": false,
+      "detectedBy": "QA reliability survey of operations.yml history; the other five health indicators were passing throughout",
+      "missedSignal": "reliability-objectives.json pinned referenceRelease to cbsg-v21 and no release step regenerated it. A permanently red scheduled workflow was indistinguishable from a real incident, and a present-but-changed asset was also reported as ASSET_MISSING.",
+      "prevention": "scripts/production-health.mjs derives expected hashes from the release manifest of the live production-branch commit (releaseAssetsAtCommit), verify.mjs forbids a pinned referenceRelease, tests/node/release-assets.test.mjs proves the derivation reproduces the approved cbsg-v21 manifest exactly, and tests/node/health-evaluator.test.mjs separates hash mismatches from missing assets.",
+      "status": "closed"
+    },
+    {
       "id": "NM-2026-07-19-android-talkback-toggle-names",
       "kind": "near-miss",
       "detectedAt": "2026-07-19",

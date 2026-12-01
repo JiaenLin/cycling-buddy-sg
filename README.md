@@ -77,7 +77,8 @@ The routing graph (`data/graph.json`) is generated from OpenStreetMap — see [`
 
 ## Tech
 Vanilla JS, [MapLibre GL JS](https://maplibre.org/) (vendored, no CDN), a hand-rolled A* router
-(`router.js`) over a contracted OSM graph. No build step, no framework, no backend — plain static files.
+(`router.js`) over a contracted OSM graph. No build step, no framework — plain static files. The only
+backend is the small community-feedback Worker in [`worker/`](worker/).
 
 ## Author & licence
 Built by **[Lin Jiaen](https://github.com/JiaenLin)** · © 2026 Lin Jiaen · All rights reserved.

@@ -9,9 +9,14 @@ binding = "DB"
 database_name = "cbsg-feedback"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
-[vars]
-# The site origin allowed to call this Worker (CORS). Set to your preview/prod origin.
-ALLOW_ORIGIN = "https://jiaenlin.github.io"
+# Hourly purge of expired rate-limit counters (scheduled() in index.mjs). Cron Triggers are included
+# in the Workers free plan.
+[triggers]
+crons = ["17 * * * *"]
 
-# ADMIN_KEY is a secret, NOT a var — set it with:
-#   wrangler secret put ADMIN_KEY
+# CORS: the allowed site origins are the exact-match ALLOWED_ORIGINS list in index.mjs (covered by
+# tests/node/feedback-worker.test.mjs). The former ALLOW_ORIGIN var is no longer read.
+
+# Secrets, NOT vars — set them with `wrangler secret put <NAME>`:
+#   ADMIN_KEY        moderation key, sent as `Authorization: Bearer <key>` (never in the URL)
+#   RATE_LIMIT_SALT  optional; keys the hashed-IP rate-limit buckets (defaults to ADMIN_KEY)

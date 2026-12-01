@@ -24,6 +24,17 @@
       "releaseEligible": true
     }
   },
+  "sharedOrigin": {
+    "origin": "https://jiaenlin.github.io",
+    "sharedBy": ["production", "previewCanary", "every other GitHub Pages site of the account"],
+    "channelSignal": "/cycling-buddy-sg-preview/",
+    "serviceWorkerScope": "separate per sub-path",
+    "cacheStorage": "origin-wide; cache names namespaced per channel by sw.js CHANNEL",
+    "localStorage": { "scope": "origin-wide", "productionKeyPrefix": "", "previewKeyPrefix": "preview:" },
+    "permissions": "origin-wide (geolocation granted on one channel applies to both)",
+    "securityBoundary": false,
+    "documentation": "docs/operations/RELEASE_CHANNELS.md"
+  },
   "promotion": {
     "mode": "same-commit-fast-forward",
     "rebuildAllowed": false,

@@ -45,8 +45,17 @@ const HDG_TOL=35, HDG_HOLD=4000, HDG_GAIN=0.15, HDG_MOVE_MS=2.0;
 // weather (NEA 2-hour forecast)
 let WX=null, wxLoading=null, wxVisible=false, ZONES=null;
 
+// ---------- per-channel storage keys ----------
+// Production and preview share the jiaenlin.github.io origin, hence ONE localStorage. Production keys
+// are unchanged (no migration); on the preview path (same signal as sw.js CHANNEL) every key gets
+// 'preview:'. Not a security boundary. feedback.js has the identical two lines; see RELEASE_CHANNELS.md.
+const STORE_NS = location.pathname.indexOf('/cycling-buddy-sg-preview/') === -1 ? '' : 'preview:';
+const storeKey = k => STORE_NS + k;
+// First preview visit: COPY (production is only read) saved places so testers start with them.
+if(STORE_NS){ try{ const p=localStorage.getItem('cbsg.saved'); if(p!==null && localStorage.getItem(storeKey('cbsg.saved'))===null) localStorage.setItem(storeKey('cbsg.saved'), p); }catch(_){} }
+
 // ---------- theme (before map init) ----------
-const savedTheme = localStorage.getItem('theme');
+const savedTheme = localStorage.getItem(storeKey('theme'));
 document.documentElement.setAttribute('data-theme', savedTheme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'));
 function updateThemeMeta(){ /* keep <meta theme-color> honest for the installed app */ }
 
@@ -391,6 +400,9 @@ fetch('data/closures.meta.json').then(r=>r.json()).then(m=>{ CLOSURES_META=m; ap
 function tryFit(){
   if(fitted || !mapLoaded || !META) return;
   fitted=true;
+  // A locate tapped before this first fit owns the camera: MapLibre reads any non-geolocate move
+  // as a pan, dropping ACTIVE_LOCK to BACKGROUND and throwing the rider back to the island view.
+  if(geo._watchState && geo._watchState !== 'OFF') return;
   map.fitBounds(META.bounds, {padding:{top:80,bottom:180,left:40,right:40}, duration:0});
 }
 
@@ -530,7 +542,7 @@ function wxInfo(f){
   return {emoji:'☀️', sev:'clear'};     // Fair / Fair and Warm / Fair (Day)
 }
 // last snapshot for instant/offline display
-try{ const s=JSON.parse(localStorage.getItem('wx')||'null'); if(s && s.areas && s.areas.length) WX=s; }catch(e){}
+try{ const s=JSON.parse(localStorage.getItem(storeKey('wx'))||'null'); if(s && s.areas && s.areas.length) WX=s; }catch(e){}
 function wxIsStale(){ return !WX || !navigator.onLine || (Date.now()-(WX.at||0))>35*60*1000; }
 function wxEndLabel(){ if(WX && WX.validText){ const p=WX.validText.split(/\s+to\s+/i); if(p[1]) return p[1].trim(); } return ''; }
 // NEA refreshes the 2-hr forecast ~every 30 min; if its own update is >2 h old the feed has frozen
@@ -549,7 +561,7 @@ function loadWeather(force){
       const areas=(it.forecasts||[]).map(f=>{ const m=meta[f.area]||{}; return {area:f.area, forecast:f.forecast, lat:m.lat, lng:m.lng}; }).filter(a=>a.lat!=null);
       // NEA's OWN data age (not our fetch time): the feed sometimes freezes for hours while still 200-ing.
       const upd=Date.parse(j.data.updateTimestamp || it.updateTimestamp || vp.end || '')||null;
-      if(areas.length){ WX={areas, validText:vp.text||'', upd, at:Date.now()}; try{ localStorage.setItem('wx', JSON.stringify(WX)); }catch(e){} }
+      if(areas.length){ WX={areas, validText:vp.text||'', upd, at:Date.now()}; try{ localStorage.setItem(storeKey('wx'), JSON.stringify(WX)); }catch(e){} }
       wxLoading=null; onWeather(); return WX;
     })
     .catch(()=>{ wxLoading=null; onWeather(); return WX; });  // keep last snapshot on failure
@@ -589,7 +601,7 @@ const ENV_URLS={ temp:'https://api-open.data.gov.sg/v2/real-time/api/air-tempera
                  uv:'https://api-open.data.gov.sg/v2/real-time/api/uv',
                  pm25:'https://api-open.data.gov.sg/v2/real-time/api/pm25' };
 let ENV=null, envLoading=null;
-try{ const s=JSON.parse(localStorage.getItem('env')||'null'); if(s) ENV=s; }catch(e){}
+try{ const s=JSON.parse(localStorage.getItem(storeKey('env'))||'null'); if(s) ENV=s; }catch(e){}
 function parseTemp(j){
   if(!j||j.code!==0||!j.data) return null;
   const st={}; (j.data.stations||[]).forEach(s=>{ const L=s.location||{}; if(L.latitude!=null) st[s.id]={lat:L.latitude,lng:L.longitude}; });
@@ -615,7 +627,7 @@ function loadEnv(force){
     const uv=parseUv(u); if(uv!=null) next.uv=uv;                 // null overnight — keep the last daytime value
     const pm=parsePm(p); if(pm) next.pm25=pm;
     next.at=Date.now();
-    if(temp||uv!=null||pm){ ENV=next; try{ localStorage.setItem('env', JSON.stringify(ENV)); }catch(e){} }
+    if(temp||uv!=null||pm){ ENV=next; try{ localStorage.setItem(storeKey('env'), JSON.stringify(ENV)); }catch(e){} }
     envLoading=null; updateWxUI(); return ENV;
   }).catch(()=>{ envLoading=null; return ENV; });
   return envLoading;
@@ -888,15 +900,16 @@ function startRec(){
   $('recBtn').classList.add('active'); $('recBtn').setAttribute('aria-label','Stop recording');
   show('viewRec'); setDock(false);
   recTimer=setInterval(()=>{ track.length ? updateRecUI() : ($('recTime').textContent=fmtTime((performance.now()-recStart)/1000)); }, 1000);
+  markActive();
 }
 function stopRec(){
-  recording=false; clearInterval(recTimer); try{ localStorage.removeItem('rec'); }catch(e){}
+  recording=false; clearInterval(recTimer); try{ localStorage.removeItem(storeKey('rec')); }catch(e){}
   $('recBtn').classList.remove('active'); $('recBtn').setAttribute('aria-label','Record a ride');
   const el=(performance.now()-recStart)/1000;
   $('sumDist').textContent=(recDist/1000).toFixed(2);
   $('sumTime').textContent=fmtTime(el);
   $('sumAvg').textContent = el>3 ? ((recDist/el)*3.6).toFixed(1) : '0.0';
-  if(track.length>1){ show('viewSum'); ping('ride-saved'); } else { show('viewNearest'); toast('Ride too short to save'); }
+  if(track.length>1){ show('viewSum'); ping('ride-saved'); markActive(); } else { show('viewNearest'); toast('Ride too short to save'); }
   if(renderPendingUpdate) renderPendingUpdate();
 }
 function buildGPX(){
@@ -904,10 +917,10 @@ function buildGPX(){
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cycling Buddy SG" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>PCN ride ${new Date().toISOString().slice(0,10)}</name><trkseg>${pts}</trkseg></trk></gpx>`;
 }
 // Crash-safe recording: persist the live track so a reload / mobile tab-eviction never loses a ride.
-function persistRec(){ if(!recording) return; try{ localStorage.setItem('rec', JSON.stringify({v:1, track, recDist, recStartEpoch})); }catch(e){} }
+function persistRec(){ if(!recording) return; try{ localStorage.setItem(storeKey('rec'), JSON.stringify({v:1, track, recDist, recStartEpoch})); }catch(e){} }
 function resumeRec(){
-  let s; try{ s=JSON.parse(localStorage.getItem('rec')||'null'); }catch(e){ s=null; }
-  if(!s || !Array.isArray(s.track) || s.track.length<2 || (Date.now()-(s.recStartEpoch||0))>864e5){ try{ localStorage.removeItem('rec'); }catch(e){} return; }
+  let s; try{ s=JSON.parse(localStorage.getItem(storeKey('rec'))||'null'); }catch(e){ s=null; }
+  if(!s || !Array.isArray(s.track) || s.track.length<2 || (Date.now()-(s.recStartEpoch||0))>864e5){ try{ localStorage.removeItem(storeKey('rec')); }catch(e){} return; }
   recording=true; track=s.track; recDist=s.recDist||0; recStartEpoch=s.recStartEpoch||Date.now();
   recStart=performance.now()-Math.max(0, Date.now()-recStartEpoch);   // keep elapsed continuous across the reload
   const last=track[track.length-1]; lastPt={lng:last[0], lat:last[1]};
@@ -1143,7 +1156,7 @@ function syncThemeIcon(){ $('themeBtn').innerHTML = isDark()?SUN:MOON; }
 $('themeBtn').addEventListener('click', ()=>{
   const t = isDark()?'light':'dark';
   document.documentElement.setAttribute('data-theme', t);
-  localStorage.setItem('theme', t);
+  localStorage.setItem(storeKey('theme'), t);
   syncThemeIcon();
   // diff:false forces a full style reload. OpenFreeMap's light/dark styles share one layer
   // structure, so a diffed setStyle succeeds silently — which strips our overlays without ever
@@ -1379,7 +1392,7 @@ function computeRoute(){
       toast(tooFar ? 'No cycling path near there — tap closer to a route' : 'No route found between those points');
       hideOptions(); refreshRouteSource(); updateRtControls(); return;
     }
-    routeOptions=list; renderRoutes(list); selectRoute('best', true); setDock(false); ping('route-planned');
+    routeOptions=list; renderRoutes(list); selectRoute('best', true); setDock(false); ping('route-planned'); markActive();
     if(routeEndRef) addRecent(routeEndRef);
     if(routeResult && routeResult.hasCarWay) toast('Heads up: this route uses roads — wear a helmet (required on Singapore roads).');
   });
@@ -1461,8 +1474,8 @@ function updateRtControls(){
 function closeMenu(){ const m=$('rtMenu'); if(m) m.hidden=true; const b=$('rtMoreBtn'); if(b) b.setAttribute('aria-expanded','false'); }
 // Recent + Saved destinations — on-device only (localStorage), no accounts, no sync. We persist a
 // re-resolvable reference (name + kind + key), never coordinates, so no location data is stored.
-function lsGet(k){ try{ return JSON.parse(localStorage.getItem(k)||'[]'); }catch(_){ return []; } }
-function lsSet(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(_){} }
+function lsGet(k){ try{ return JSON.parse(localStorage.getItem(storeKey(k))||'[]'); }catch(_){ return []; } }
+function lsSet(k,v){ try{ localStorage.setItem(storeKey(k), JSON.stringify(v)); }catch(_){} }
 function addRecent(e){ if(!e||!e.name||!e.rk) return; const r=lsGet('cbsg.recent').filter(x=>x.name!==e.name); r.unshift({name:e.name,rk:e.rk,rv:e.rv}); lsSet('cbsg.recent', r.slice(0,6)); }
 function savePlace(e){ if(!e||!e.name||!e.rk) return; const s=lsGet('cbsg.saved').filter(x=>x.name!==e.name); s.unshift({name:e.name,rk:e.rk,rv:e.rv}); lsSet('cbsg.saved', s.slice(0,12)); }
 function resolveRef(e){   // reference -> [lng,lat] from the bundled indexes (no stored coordinates)
@@ -1696,7 +1709,15 @@ let toastT=null; const toastEl=$('toast');
 function toast(msg){ toastEl.textContent=msg; toastEl.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>toastEl.classList.remove('show'),3200); }
 
 // ---------- analytics (GoatCounter events; no-ops offline or if blocked) ----------
-function ping(name){ try{ if(window.goatcounter && goatcounter.count) goatcounter.count({path:name, title:name, event:true}); }catch(e){} }
+// Name only (no referrer); preview events get a "preview/" prefix (metrics.js) so they never mix
+// with production counts. The allowed names are listed in release/health-privacy.json.
+function ping(name){ try{ if(window.goatcounter && goatcounter.count){ const p=CbsgMetrics.eventPath(name, CbsgMetrics.channelOf(location.pathname)); goatcounter.count({path:p, title:p, event:true, referrer:''}); } }catch(e){} }
+// Weekly-active / 4-week-retention counting — event names only, no ID (metrics.js, docs/data/METRICS.md).
+// The device keeps only {last, first} ISO weeks, keyed per channel by storeKey().
+function markActive(){ try{ CbsgMetrics.noteActive({
+  load:()=>localStorage.getItem(storeKey('cbsg.active')), save:v=>localStorage.setItem(storeKey('cbsg.active'), v),
+  gc:window.goatcounter, now:Date.now(), pathname:location.pathname, online:navigator.onLine
+}); }catch(e){} }
 // Shareable branded card: the route/ride shape + stats on a self-contained PNG (no basemap tiles,
 // so no attribution concern in the shared image). GPX stays for power users; this is for social.
 function drawRideCard(coords, meta){

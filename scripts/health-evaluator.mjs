@@ -25,9 +25,15 @@ export function evaluateHealth(report, config = objectives) {
     add('DURATION_BUDGET_EXCEEDED');
   }
 
+  // A present-but-changed asset is a hash mismatch, not a missing asset; reporting both hid the real
+  // cause. Any other unexplained not-ok state still fails closed as ASSET_MISSING.
   const assets = checks.requiredAssets || {};
-  if (!assets.ok || assets.available < config.objectives.requiredAssets.minimumAvailable) add('ASSET_MISSING');
-  if ((assets.hashMismatches || 0) > config.objectives.requiredAssets.maximumHashMismatches) add('ASSET_HASH_MISMATCH');
+  const assetFloor = Math.max(config.objectives.requiredAssets.minimumAvailable,
+    finiteNumber(assets.expected) ? assets.expected : 0);
+  const assetsMissing = !finiteNumber(assets.available) || assets.available < assetFloor;
+  const hashMismatch = (assets.hashMismatches || 0) > config.objectives.requiredAssets.maximumHashMismatches;
+  if (assetsMissing || (!assets.ok && !hashMismatch)) add('ASSET_MISSING');
+  if (hashMismatch) add('ASSET_HASH_MISMATCH');
 
   if (!checks.serviceWorker?.ok) add('SERVICE_WORKER_FAILED');
   if ((checks.serviceWorker?.updateLoops || 0) > config.objectives.serviceWorker.maximumUpdateLoops) add('UPDATE_LOOP');
@@ -150,6 +156,8 @@ export function simulatedReport(mode = 'healthy') {
   };
   if (mode === 'missing-asset') {
     Object.assign(report.checks.requiredAssets, { ok: false, available: minimumAssets - 1 });
+  } else if (mode === 'hash-mismatch') {
+    Object.assign(report.checks.requiredAssets, { ok: false, hashMismatches: 1 });
   } else if (mode === 'update-loop') {
     Object.assign(report.checks.serviceWorker, { ok: false, updateLoops: 2 });
   } else if (mode !== 'healthy') {

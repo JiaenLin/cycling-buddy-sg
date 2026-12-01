@@ -18,5 +18,7 @@ trapped on a compromised cache version.
 
 ## Scope and privacy
 
-The PWA has no account system or backend. Location and ride traces are processed in the browser and
+The PWA has no account system. Its only backend is the community feedback Worker (`worker/`), which
+stores what riders deliberately submit on the feedback page; see the "Community feedback Worker"
+section of `docs/security/THREAT_MODEL.md`. Location and ride traces are processed in the browser and
 must not be included in reports unless the reporter has replaced them with synthetic fixtures.
