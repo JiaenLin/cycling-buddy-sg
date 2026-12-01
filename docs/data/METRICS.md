@@ -55,7 +55,10 @@ check the events on preview before promoting a release. Reading production means
 
 **The domain move (cbsg-v56).** Page views keep their paths on every host: production is counted as
 `/cycling-buddy-sg/` on https://cyclingbuddysg.com/ as on the old address, and preview as
-`/cycling-buddy-sg-preview/` (`goatcounter.path` in index.html). Two more events, name only:
+`/cycling-buddy-sg-preview/` (`goatcounter.path` in index.html), never split by a query such as
+`?fbclid=…`. Until v50, preview page views on the old sub-path were counted as `/cycling-buddy-sg/`
+(GoatCounter followed the same-host canonical link); from v56 they are counted as
+`/cycling-buddy-sg-preview/`. Two more events, name only:
 `handoff-out` when the old address sends a rider on (automatically, or from the "We've moved" sheet
 or a copied transfer link) and `handoff-in` when the new address receives a transfer; that load
 counts `handoff-in` instead of a page view, so a move is not two visits. The weekly record

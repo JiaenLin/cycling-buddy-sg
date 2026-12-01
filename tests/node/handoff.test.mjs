@@ -252,15 +252,19 @@ test('carrying the weekly record keeps a moved rider out of first-active and kee
 });
 
 test('GoatCounter paths stay continuous on every host; preview arrivals are prefixed', () => {
-  const path = url => arrive(url).gc.path;
-  assert.equal(typeof path(NEW), 'function');
-  assert.equal(path(NEW)('/'), '/cycling-buddy-sg/');
-  assert.equal(path(`${NEW}index.html`)('/index.html'), '/cycling-buddy-sg/index.html');
-  assert.equal(path('https://preview.cyclingbuddysg.com/')('/'), '/cycling-buddy-sg-preview/');
-  assert.equal(path('https://www.cyclingbuddysg.com/')('/'), '/cycling-buddy-sg/');
-  // The old host keeps GoatCounter's own path (location.pathname: /cycling-buddy-sg/…) — no function.
-  assert.equal(path('https://jiaenlin.github.io/cycling-buddy-sg/'), undefined);
-  assert.equal(path('http://127.0.0.1:4173/'), undefined);
+  // v50 counted every production app view as /cycling-buddy-sg/ (its canonical was on the same host).
+  // The canonical now names the new domain, so the path is set explicitly, one per channel, and a query
+  // such as ?fbclid=… or ?handoff=force never splits the row. (GoatCounter still sends the query apart.)
+  const path = url => { const fn = arrive(url).gc.path; assert.equal(typeof fn, 'function', url); return fn('/whatever/?fbclid=x'); };
+  for (const url of [NEW, `${NEW}index.html`, `${NEW}?utm_source=x`, 'https://www.cyclingbuddysg.com/',
+    'https://jiaenlin.github.io/cycling-buddy-sg/', 'https://jiaenlin.github.io/cycling-buddy-sg/index.html?fbclid=y',
+    'https://jiaenlin.github.io/cycling-buddy-sg/?handoff=force', 'http://127.0.0.1:4173/']) {
+    assert.equal(path(url), '/cycling-buddy-sg/', url);
+  }
+  for (const url of ['https://preview.cyclingbuddysg.com/', 'https://preview.cyclingbuddysg.com/index.html',
+    'https://jiaenlin.github.io/cycling-buddy-sg-preview/']) {
+    assert.equal(path(url), '/cycling-buddy-sg-preview/', url);
+  }
   const preview = arrive(`https://preview.cyclingbuddysg.com/#${fragmentFor(storage(OLD_RIDER))}`);
   assert.equal(preview.gc.path, 'preview/handoff-in');
   assert.equal(preview.local.getItem('cbsg.saved') !== null, true, 'preview origin keys are bare (separate origin)');

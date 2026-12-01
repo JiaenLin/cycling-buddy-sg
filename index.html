@@ -85,7 +85,7 @@
    domain-move receiver (sender: handoff.js; docs/operations/DOMAIN_MOVE.md): whitelisted, merge-only. */
 (function(){
   var L=location, pv=L.hostname==='preview.cyclingbuddysg.com'||L.pathname.indexOf('/cycling-buddy-sg-preview/')!==-1, gc=window.goatcounter={}, h=L.hash, m, t;
-  if(/(^|\.)cyclingbuddysg\.com$/.test(L.hostname)) gc.path=function(p){ return (pv?'/cycling-buddy-sg-preview/':'/cycling-buddy-sg/')+p.slice(1); };
+  gc.path=function(){ return pv?'/cycling-buddy-sg-preview/':'/cycling-buddy-sg/'; };   // the app page, one path per channel
   if(pv){
     if(m=document.querySelector('link[rel="manifest"]')) m.setAttribute('href','manifest.preview.webmanifest');
     if(t=document.querySelector('meta[name="apple-mobile-web-app-title"]')) t.setAttribute('content','CB Preview');
