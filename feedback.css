@@ -2,6 +2,7 @@
 /* style.css locks the main app to a non-scrolling full-screen map (html,body{height:100%} +
    body{overflow:hidden}). This is a normal document page, so undo that and let it scroll. */
 html{height:auto}
+:root[data-theme="dark"]{--bg:var(--map)} /* style.css has no --bg: dark fell back to light */
 body{margin:0;background:var(--bg,#f6f7f5);color:var(--ink);font-family:var(--ui);
   height:auto;min-height:100%;overflow-y:auto;overflow-x:hidden;-webkit-user-select:auto;user-select:auto}
 .fb-app{max-width:720px;margin:0 auto;padding:0 14px 40px;box-sizing:border-box}

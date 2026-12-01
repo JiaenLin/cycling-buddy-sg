@@ -400,6 +400,9 @@ fetch('data/closures.meta.json').then(r=>r.json()).then(m=>{ CLOSURES_META=m; ap
 function tryFit(){
   if(fitted || !mapLoaded || !META) return;
   fitted=true;
+  // A locate tapped before this first fit owns the camera: MapLibre reads any non-geolocate move
+  // as a pan, dropping ACTIVE_LOCK to BACKGROUND and throwing the rider back to the island view.
+  if(geo._watchState && geo._watchState !== 'OFF') return;
   map.fitBounds(META.bounds, {padding:{top:80,bottom:180,left:40,right:40}, duration:0});
 }
 

@@ -471,6 +471,26 @@ test('the locate FAB exits location mode in one tap, clearing the nearest line a
   expect(errors).toEqual([]);
 });
 
+test('a locate tapped before the first map fit keeps its lock and stays on the rider', async ({ page }) => {
+  // The first fit waits for map load + pcn.meta.json. Hold that file until location is locked, so the
+  // fit lands afterwards — on a slow cold start it used to drop ACTIVE_LOCK to BACKGROUND and jump the
+  // camera back to the whole island (and made the locate-FAB test above flaky).
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/data/pcn.meta.json', async route => { await held; await route.continue(); });
+  const errors = await openArtifact(page);
+  await page.getByRole('button', { name: 'Find my location' }).click();
+  await expect.poll(() => page.evaluate(() => geo._watchState)).toBe('ACTIVE_LOCK');
+  release();
+  await expect.poll(() => page.evaluate(() => fitted)).toBe(true);
+  await expect.poll(() => page.evaluate(() => geo._watchState)).toBe('ACTIVE_LOCK');
+  await expect(page.locator('#locBtn')).toHaveClass(/active/);
+  await expect.poll(() => page.evaluate(() => {
+    const c = map.getCenter(); return Math.hypot(c.lng - 103.85, c.lat - 1.30) < 0.02 && map.getZoom() > 12;
+  })).toBe(true);                                                    // still framed on the rider, not the island
+  expect(errors).toEqual([]);
+});
+
 test('GO-mode facing direction auto-corrects toward the GPS course after sustained compass drift', async ({ page }) => {
   const errors = await openArtifact(page);
   // Following and moving due-east (GPS course 90°), but the compass reads 140° — a steady 50° drift.
@@ -814,11 +834,18 @@ test('community feed renders approved items as text (never HTML) and records a p
 test('About links to the What we collect page: pledge, Chinese section, back to the map, no third-party requests', async ({ page }) => {
   const errors = await openArtifact(page);
   await page.getByRole('button', { name: 'About this map' }).click();
+  // Telegram updates: a plain link that opens a new tab (no Telegram script or widget is loaded)
+  const telegram = page.locator('#sheet').getByRole('link', { name: 'Get updates on Telegram (opens in a new tab)' });
+  await expect(telegram).toBeVisible();
+  await expect(telegram).toHaveAttribute('href', 'https://t.me/cyclingbuddysg');
+  await expect(telegram).toHaveAttribute('target', '_blank');
+  await expect(telegram).toHaveAttribute('rel', /\bnoopener\b/);
   await page.locator('#sheet').getByRole('link', { name: 'What we collect' }).click();
   await expect(page).toHaveURL(/\/what-we-collect\.html$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What we collect');
   await expect(page.locator('#pledge')).toContainText('no sign-in');
-  for (const event of ['route-planned', 'ride-saved', 'gpx-export', 'share', 'share-image', 'install']) {
+  for (const event of ['route-planned', 'ride-saved', 'gpx-export', 'share', 'share-image', 'install',
+    'active-week', 'first-active', 'retained-w4']) {
     await expect(page.locator('#en code', { hasText: new RegExp(`^${event}$`) })).toHaveCount(1);
   }
   await expect(page.locator('#zh')).toHaveAttribute('lang', 'zh-Hans');
@@ -834,6 +861,18 @@ test('About links to the What we collect page: pledge, Chinese section, back to 
   expect(requests.filter(url => new URL(url).origin !== new URL(page.url()).origin)).toEqual([]);
   await page.getByRole('link', { name: 'Back to the map' }).first().click();
   await expect(page).toHaveURL(/\/index\.html$/);
+  expect(errors).toEqual([]);
+});
+
+test('the feedback page background follows the theme (dark, not the light fallback)', async ({ page }) => {
+  await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch {} });
+  const errors = await openFeedback(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const backgrounds = () => page.evaluate(() => [document.body, document.querySelector('.fb-top')]
+    .map(element => getComputedStyle(element).backgroundColor));
+  await expect.poll(backgrounds).toEqual(['rgb(14, 22, 19)', 'rgb(14, 22, 19)']);   // dark --map
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+  await expect.poll(backgrounds).toEqual(['rgb(246, 247, 245)', 'rgb(246, 247, 245)']); // light unchanged
   expect(errors).toEqual([]);
 });
 
