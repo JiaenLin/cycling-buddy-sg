@@ -715,6 +715,48 @@ test('feedback page queues a comment on the device when the service is unreachab
   // resulting console message is browser-specific noise. The queue behaviour above is the real check.
 });
 
+test('feedback page shows the rate-limit message, keeps a 429ed submission queued and lets a 429ed vote retry', async ({ page }) => {
+  await openFeedback(page);
+  const limited = message => ({ status: 429, contentType: 'application/json', headers: { 'retry-after': '3000' },
+    body: JSON.stringify({ error: 'rate_limited', message, retryAfter: 3000 }) });
+  const item = { id: 'f1', createdAt: Date.now() - 3600000, kind: 'comment', geometry: null, note: 'Shaded path', rating: null, contributor: null };
+  await page.route('**/api/feedback', route => route.fulfill(route.request().method() === 'POST'
+    ? limited('Too many submissions from your network right now. Please try again in about 50 minutes.')
+    : { status: 200, contentType: 'application/json', body: JSON.stringify({ items: [item] }) }));
+  await page.route('**/api/feedback/*/vote', route => route.fulfill(limited('Too many votes from your network right now. Please try again in about 50 minutes.')));
+  await page.click('.fb-mode[data-mode="comment"]');
+  await page.fill('#fbNote', 'Please add the new canal connector');
+  await page.click('#fbSubmit');
+  await expect(page.locator('#fbStatus')).toContainText('Too many submissions from your network');
+  await expect(page.locator('#fbStatus')).toContainText('Saved on your device');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cbsg.fbqueue') || '[]'))).toHaveLength(1);
+  await page.click('#fbCardDone');
+  await page.click('#tabFeed');
+  const vote = page.locator('#fbList .fb-fcard .fb-vote').first();
+  await vote.click();
+  await expect(page.locator('#fbToast')).toContainText('Too many votes from your network');
+  await expect(vote).toBeEnabled();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cbsg.voted') || '[]'))).toEqual([]);
+  // Deliberate 429 responses produce browser-specific console noise, so no console-error assertion.
+});
+
+test('feedback page keeps the draft and explains why when the service rejects a submission', async ({ page }) => {
+  await openFeedback(page);
+  await page.route('**/api/feedback', route => route.fulfill(route.request().method() === 'POST'
+    ? { status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'outside_singapore', message: 'That location is outside Singapore. Please draw within Singapore.' }) }
+    : { status: 200, contentType: 'application/json', body: '{"items":[]}' }));
+  await page.click('.fb-mode[data-mode="pin"]');
+  await page.evaluate(() => map.fire('click', { lngLat: { lng: 104.3, lat: 1.30 } }));
+  await page.fill('#fbNote', 'Pin across the strait');
+  await page.click('#fbSubmit');
+  await expect(page.locator('#fbStatus')).toContainText('outside Singapore');
+  await expect(page.locator('#fbStatus')).toHaveClass(/err/);
+  await expect(page.locator('#fbNote')).toHaveValue('Pin across the strait');
+  await expect(page.locator('#fbSubmit')).toBeEnabled();
+  await expect(page.locator('#fbCard')).toBeHidden();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('cbsg.fbqueue') || '[]'))).toHaveLength(0);
+});
+
 test('community feed renders approved items as text (never HTML) and records a per-device vote', async ({ page }) => {
   const errors = await openFeedback(page);
   const item = { id: 'f1', createdAt: Date.now() - 3600000, kind: 'path', geometry: null, note: 'Nice <img src=x onerror=alert(1)> canal path', rating: null, contributor: '<b>Rider</b>' };
