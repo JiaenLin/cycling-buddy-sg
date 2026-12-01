@@ -84,6 +84,11 @@
       <li>your screen width</li>
       <li>whether the browser looks like an automated bot</li>
     </ul>
+    <p>From each count it receives, GoatCounter also works out two things on its own servers:</p>
+    <ul>
+      <li>your browser and system name, for example “Safari, iOS”. It reads this from the User-Agent, a standard line every browser sends with each request, and does not store the User-Agent itself.</li>
+      <li>an 8-hour session, so that reloading the app counts as one visit. It is made from your IP address and User-Agent, mixed with a secret value that GoatCounter keeps changing. It only groups visits within those 8 hours; it is not a device ID, and your IP address is not stored. The three weekly counts below are sent without a session.</li>
+    </ul>
     <p>It also counts these moments, by name:</p>
     <ul class="wc-events">
       <li><code>route-planned</code> — you planned a route</li>
@@ -218,6 +223,11 @@
       <li>把你带到这里的网站（如有）</li>
       <li>屏幕宽度</li>
       <li>浏览器是否像自动程序（机器人）</li>
+    </ul>
+    <p>GoatCounter 还会在自己的服务器上，从收到的每次统计中得出两项信息：</p>
+    <ul>
+      <li>浏览器和系统名称，例如“Safari, iOS”。它从 User-Agent（每个浏览器发出请求时都会附带的一行标准信息）读出，不保存 User-Agent 本身。</li>
+      <li>一个 8 小时的会话，这样重新载入应用只算一次访问。会话由你的 IP 地址和 User-Agent，加上 GoatCounter 定期更换的一个秘密值生成。它只把这 8 小时内的访问归在一起，不是设备 ID，也不保存你的 IP 地址。下面的三项每周统计发送时不使用会话。</li>
     </ul>
     <p>应用也会按名称统计以下操作：</p>
     <ul class="wc-events">

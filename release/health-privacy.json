@@ -37,6 +37,8 @@
     "events": ["route-planned", "ride-saved", "gpx-export", "share", "share-image", "install", "active-week", "first-active", "retained-w4"],
     "previewChannelEventPrefix": "preview/",
     "eventPayload": "Event name (as path and title) with an empty referrer. Cohort events (active-week, first-active, retained-w4) are also sent without a GoatCounter session. The vendored script itself adds screen width and the page query string (the app never sets one) to every hit.",
+    "goatcounterSettings": { "on": ["sessions", "referrer", "user-agent", "screen-size"], "off": ["country", "languages"] },
+    "serverDerived": "With these settings GoatCounter derives, server-side and per request: the browser and system name (for example Safari, iOS) from the User-Agent header, which itself is not stored; and an 8-hour session grouping visits from the same browser, derived from IP and User-Agent with a rotating salt and not stored as an IP. Cohort events opt out of the session (no_session). No country or language is derived.",
     "deviceStorage": "localStorage key cbsg.active (preview:cbsg.active on preview, via storeKey in app.js) holds the last-reported and first-active ISO week strings only; it is never transmitted.",
     "neverSent": ["device or user identifier", "location or route", "ride trace", "stored ISO weeks"],
     "missedEvents": "Not queued or retried beyond the next qualifying action in the same ISO week; a lost event is an accepted undercount.",
