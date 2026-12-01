@@ -421,6 +421,8 @@ function checkHtmlAndManifest() {
 function checkServiceWorker() {
   const { version, assets, source } = readShellContract();
   assert(/^cbsg-v\d+$/.test(version), `sw.js: invalid VERSION ${version}`);
+  const feedbackVersion = read('feedback.js').match(/const APP_VERSION\s*=\s*['"]([^'"]+)['"]/)?.[1];
+  assert(feedbackVersion === version, `feedback.js: APP_VERSION ${feedbackVersion} must match sw.js VERSION ${version}`);
   assert(assets.length === 33 && new Set(assets).size === assets.length,
     `sw.js: expected 33 unique shell assets, received ${assets.length}`);
   for (const asset of assets) {
