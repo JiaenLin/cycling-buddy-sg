@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import worker, { clientNetwork, LIMITS, RATE_LIMITS, sameSecret } from '../../worker/index.mjs';
+import worker, { ALLOWED_ORIGINS, clientNetwork, LIMITS, RATE_LIMITS, sameSecret } from '../../worker/index.mjs';
 
 const read = file => fs.readFileSync(new URL(`../../worker/${file}`, import.meta.url), 'utf8');
 const SCHEMA = read('schema.sql');
@@ -36,11 +36,12 @@ function d1(db) {
 function setup(overrides = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(SCHEMA);
-  return { db, env: { DB: d1(db), ADMIN_KEY, ALLOW_ORIGIN: ORIGIN, ...overrides } };
+  return { db, env: { DB: d1(db), ADMIN_KEY, ...overrides } };
 }
 
-async function call(env, path, { method = 'GET', body, ip = '203.0.113.7', headers = {} } = {}) {
-  const init = { method, headers: { 'cf-connecting-ip': ip, ...headers } };
+// Sends the site's Origin by default, like the feedback page; pass origin: null to act like curl.
+async function call(env, path, { method = 'GET', body, ip = '203.0.113.7', origin = ORIGIN, headers = {} } = {}) {
+  const init = { method, headers: { 'cf-connecting-ip': ip, ...(origin ? { origin } : {}), ...headers } };
   if (body !== undefined) {
     init.body = typeof body === 'string' ? body : JSON.stringify(body);
     if (!('content-type' in init.headers)) init.headers['content-type'] = 'application/json';
@@ -292,11 +293,62 @@ test('moderation: approve publishes, reject hides, delete removes the item and i
   assert.equal(count(db, 'SELECT COUNT(*) AS n FROM vote'), 0);
 });
 
-test('CORS preflight pins the site origin and never allows an Authorization header', async () => {
+const preflight = (env, path, origin) => worker.fetch(new Request(`https://cbsg-feedback.test${path}`, {
+  method: 'OPTIONS',
+  headers: { ...(origin ? { origin } : {}), 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' },
+}), env);
+
+test('CORS allowlist is exactly the three site origins', () => {
+  assert.deepEqual([...ALLOWED_ORIGINS], ['https://jiaenlin.github.io', 'https://cyclingbuddysg.com', 'https://preview.cyclingbuddysg.com']);
+  assert.ok(ALLOWED_ORIGINS.every(origin => /^https:\/\/[a-z0-9.-]+$/.test(origin)), 'https, exact host, no wildcard, path or port');
+});
+
+test('each allowed origin gets its own origin echoed on preflight, feed and submission', async () => {
   const { env } = setup();
-  const response = await worker.fetch(new Request('https://cbsg-feedback.test/api/admin/feedback', { method: 'OPTIONS' }), env);
-  assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
-  assert.equal(response.headers.get('access-control-allow-headers'), 'content-type');
+  for (const origin of ALLOWED_ORIGINS) {
+    const options = await preflight(env, '/api/feedback', origin);
+    assert.equal(options.status, 204, origin);
+    assert.equal(options.headers.get('access-control-allow-origin'), origin);
+    assert.equal(options.headers.get('access-control-allow-headers'), 'content-type', 'never authorization');
+    assert.match(options.headers.get('vary'), /Origin/);
+    const feed = await call(env, '/api/feedback', { origin });
+    assert.equal(feed.status, 200);
+    assert.equal(feed.headers.get('access-control-allow-origin'), origin);
+    const sent = await call(env, '/api/feedback', { method: 'POST', body: PATH, origin });
+    assert.equal(sent.status, 201);
+    assert.equal(sent.headers.get('access-control-allow-origin'), origin);
+  }
+});
+
+test('other browser origins are refused with 403 before any D1 access; curl (no Origin) still works', async () => {
+  const { db, env } = setup({ ALLOW_ORIGIN: '*' });                // a stale legacy var must not widen the list
+  const rejected = [
+    'https://evil.example', 'https://cyclingbuddysg.com.evil.example', 'https://evilcyclingbuddysg.com',
+    'https://www.cyclingbuddysg.com', 'https://staging.cyclingbuddysg.com', 'http://cyclingbuddysg.com',
+    'https://cyclingbuddysg.com:8443', 'https://jiaenlin.github.io.evil.example', 'https://JIAENLIN.github.io',
+    'http://localhost:4173', 'http://127.0.0.1:4173', 'null',
+  ];
+  for (const origin of rejected) {
+    const options = await preflight(env, '/api/feedback', origin);
+    assert.equal(options.status, 403, origin);
+    assert.equal(options.headers.get('access-control-allow-origin'), null, origin);
+    for (const response of [
+      await call(env, '/api/feedback', { origin }),
+      await call(env, '/api/feedback', { method: 'POST', body: PATH, origin }),
+      await call(env, `/api/feedback/x/vote`, { method: 'POST', body: { device: DEVICE }, origin }),
+    ]) {
+      assert.equal(response.status, 403, origin);
+      assert.equal(response.body.error, 'origin_not_allowed');
+      assert.equal(response.headers.get('access-control-allow-origin'), null);
+    }
+  }
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM feedback'), 0);
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM rate_limit'), 0);
+
+  const curl = await call(env, '/api/feedback', { method: 'POST', body: PATH, origin: null });
+  assert.equal(curl.status, 201);
+  assert.equal(curl.headers.get('access-control-allow-origin'), null);
+  assert.equal((await preflight(env, '/api/feedback', null)).headers.get('access-control-allow-origin'), null);
 });
 
 test('the cron trigger purges only expired rate-limit counters', async t => {
@@ -314,7 +366,7 @@ test('the cron trigger purges only expired rate-limit counters', async t => {
 
 test('an unexpected database failure returns a generic 500 without internal detail', async t => {
   t.mock.method(console, 'error', () => {});
-  const env = { ADMIN_KEY, ALLOW_ORIGIN: ORIGIN, DB: { prepare() { throw new Error('D1_ERROR: secret internals'); } } };
+  const env = { ADMIN_KEY, DB: { prepare() { throw new Error('D1_ERROR: secret internals'); } } };
   const response = await call(env, '/api/feedback');
   assert.equal(response.status, 500);
   assert.deepEqual(response.body, { error: 'server error' });

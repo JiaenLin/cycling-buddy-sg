@@ -14,9 +14,8 @@ database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 [triggers]
 crons = ["17 * * * *"]
 
-[vars]
-# The site origin allowed to call this Worker (CORS). Set to your preview/prod origin.
-ALLOW_ORIGIN = "https://jiaenlin.github.io"
+# CORS: the allowed site origins are the exact-match ALLOWED_ORIGINS list in index.mjs (covered by
+# tests/node/feedback-worker.test.mjs). The former ALLOW_ORIGIN var is no longer read.
 
 # Secrets, NOT vars — set them with `wrangler secret put <NAME>`:
 #   ADMIN_KEY        moderation key, sent as `Authorization: Bearer <key>` (never in the URL)

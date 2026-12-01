@@ -33,13 +33,24 @@ For the hardening release (rate limits, bearer-token admin). Run from `worker/` 
    openssl rand -base64 32 | wrangler secret put RATE_LIMIT_SALT  # optional; nobody needs to know this value
    ```
    Without `RATE_LIMIT_SALT`, the IP hash is keyed with `ADMIN_KEY`; rotating either just resets the counters.
-4. **Deploy:** `wrangler deploy`. Confirm the output lists the cron trigger `17 * * * *`.
-5. **Smoke test** (no key in the URL or in shell history):
+4. **CORS allowlist.** Browsers may call the Worker only from these exact origins (no wildcards):
+   `https://jiaenlin.github.io`, `https://cyclingbuddysg.com`, `https://preview.cyclingbuddysg.com`.
+   The list is `ALLOWED_ORIGINS` in `index.mjs`, pinned by the tests. The old `ALLOW_ORIGIN` var is
+   gone from `wrangler.toml` and is no longer read, so delete it from the dashboard if it still
+   shows there. Any other browser origin, including `localhost`, gets `403 origin_not_allowed`.
+   Requests without an `Origin` header (curl) are unaffected.
+5. **Deploy:** `wrangler deploy`. Confirm the output lists the cron trigger `17 * * * *`.
+6. **Smoke test** (no key in the URL or in shell history):
    ```sh
    W=https://cbsg-feedback.jiaenlin999.workers.dev
    read -rs CBSG_ADMIN_KEY                                   # paste the key; nothing is echoed
    curl -sS "$W/api/feedback" | head -c 200; echo            # 200 {"items":[...]}
    curl -sS "$W/api/admin/feedback?key=x"; echo              # 400 key_in_url
+   for o in https://jiaenlin.github.io https://cyclingbuddysg.com https://preview.cyclingbuddysg.com; do
+     curl -sS -o /dev/null -D - -X OPTIONS "$W/api/feedback" -H "Origin: $o" \
+       -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin'
+   done                                                      # each prints its own origin
+   curl -sS -o /dev/null -w '%{http_code}\n' -X OPTIONS "$W/api/feedback" -H 'Origin: https://evil.example'   # 403
    curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $CBSG_ADMIN_KEY" "$W/api/admin/feedback"   # 200
    curl -sS -X POST "$W/api/feedback" -H 'content-type: application/json' \
      -d '{"kind":"pin","note":"smoke","geometry":{"type":"Point","coordinates":[0,0]}}'; echo   # 400 outside_singapore
@@ -52,8 +63,10 @@ For the hardening release (rate limits, bearer-token admin). Run from `worker/` 
    ```
    The last query must show only `submit:<16 hex>`, `submit-all:all` (and later `vote:<16 hex>`) rows,
    never an IP address.
-6. **Rollback:** `wrangler rollback` restores the previous Worker version. The `rate_limit` table is
-   additive and is ignored by older code, so it can stay.
+   Then submit one piece of feedback from the feedback page on each live origin, and delete it again.
+7. **Rollback:** `wrangler rollback` restores the previous Worker version. The `rate_limit` table is
+   additive and is ignored by older code, so it can stay. The previous version only allows
+   `https://jiaenlin.github.io`, so feedback from the new domains stops working until you redeploy.
 
 The Worker and the PWA can be released in either order: the updated `feedback.js` (shows the 429 message,
 keeps invalid drafts instead of queueing them forever) also works against the old Worker.
@@ -71,7 +84,7 @@ wrangler deploy                           # prints your Worker URL, e.g. https:/
 ```
 
 Then point the app at it: set `FEEDBACK_API` in `feedback.js` to your Worker URL and redeploy the PWA.
-Also confirm `ALLOW_ORIGIN` in `wrangler.toml` matches the site origin (preview and production).
+Also confirm `ALLOWED_ORIGINS` in `index.mjs` lists every site origin (preview and production), exactly.
 Later schema changes ship as numbered files in `migrations/`, applied with `wrangler d1 execute --file`.
 
 ## Moderate

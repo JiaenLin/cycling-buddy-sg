@@ -63,6 +63,7 @@ feedback page and publishes nothing until the owner approves it.
 | Feedback spam or flooding | Moderation queue flooded; D1 free-tier quota exhausted | Per-network and global rate limits, 32 KiB body cap, strict schema, moderation before publish (see below) | Challenge (e.g. Turnstile) if the global cap is reached repeatedly |
 | Abusive or personal content in feedback | Harassment or a third party's personal data published | Nothing public until approved; feed rendered with `textContent`; consent copy asks for no personal information; owner can delete | Written takedown/deletion turnaround in `SECURITY.md` |
 | Moderation key disclosure | Attacker reads every submission, publishes or deletes them | Bearer header only, `?key=` refused, constant-time compare, CORS never allows `Authorization`, Wrangler secret | Per-moderator credentials or Cloudflare Access once there is a second moderator |
+| Another website drives the API from visitors' browsers | Spam submitted or votes cast through third-party pages | Exact-match origin allowlist; other origins get `403` before D1 | Keep the allowlist in step with every domain change |
 | Pseudonymous IP tracking through the rate limiter | Linking a rider's requests over time | Truncated HMAC of the network, re-keyed daily, hourly purge, never the raw IP | Re-assess if limits need longer windows |
 
 ## Community feedback Worker
@@ -117,8 +118,15 @@ no secret is configured for the IP hash, the Worker fails closed (`503`).
 bearer token. A `?key=` query parameter is refused with `400` even when correct, because URLs end up
 in shell history, logs and referrers. The previous design passed the key in the URL, so the key in
 use before this change must be rotated. `RATE_LIMIT_SALT` (optional secret) keys the IP hash;
-without it, `ADMIN_KEY` does. CORS allows only the site origin and only the `content-type` header,
-so no web page can make admin calls from a browser.
+without it, `ADMIN_KEY` does.
+
+**Origins (CORS).** Browsers are served only for an exact-match allowlist (`ALLOWED_ORIGINS`, no
+wildcards): `https://jiaenlin.github.io`, `https://cyclingbuddysg.com` and
+`https://preview.cyclingbuddysg.com`. A request whose `Origin` is anything else, including
+`localhost` and `null`, gets `403` before any D1 access. The only allowed request header is
+`content-type`, so no web page can make admin calls from a browser. CORS limits which websites can use
+the API from a visitor's browser. It is not authentication: non-browser clients can omit or forge
+`Origin`. Rate limits and moderation remain the controls against abuse.
 
 **Residual risks (accepted for Phase 1).**
 

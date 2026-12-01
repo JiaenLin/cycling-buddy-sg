@@ -41,6 +41,8 @@
       "Fails closed (503) when no secret is configured for the IP hash"
     ],
     "authentication": "ADMIN_KEY Wrangler secret sent only as Authorization: Bearer, compared in constant time; ?key= is refused with 400; CORS never allows the Authorization header",
+    "corsAllowedOrigins": ["https://jiaenlin.github.io", "https://cyclingbuddysg.com", "https://preview.cyclingbuddysg.com"],
+    "corsPolicy": "Exact match, no wildcards (ALLOWED_ORIGINS in worker/index.mjs); any other Origin, including localhost and null, gets 403 before D1 access; requests without Origin (curl) are served without CORS headers. CORS is not authentication.",
     "requiredOwnerActions": [
       "Rotate ADMIN_KEY: the previous design sent it in URLs",
       "Apply worker/migrations/0001_rate_limit.sql before deploying"

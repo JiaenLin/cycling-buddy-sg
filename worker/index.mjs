@@ -18,8 +18,19 @@
 // per-network and global fixed-window rate limits counted in D1 under a salted, truncated, daily-
 // rotating HMAC of the client IP (never the IP itself); moderation before anything is public.
 //
+// CORS: an exact-match allowlist of the site origins (ALLOWED_ORIGINS below). A browser request from
+// any other origin is refused with 403 before touching D1; requests without an Origin header (curl,
+// scripts) are served without CORS headers. CORS is not authentication: the rate limits still apply.
+//
 // Config (wrangler.toml / secrets): DB (D1 binding), ADMIN_KEY (secret), RATE_LIMIT_SALT (optional
-// secret; when unset the rate-limit hash is keyed with ADMIN_KEY), ALLOW_ORIGIN (the site origin).
+// secret; when unset the rate-limit hash is keyed with ADMIN_KEY).
+
+// Exact matches only, no wildcards. Changing this list is a reviewed code change plus a Worker deploy.
+export const ALLOWED_ORIGINS = Object.freeze([
+  'https://jiaenlin.github.io',            // GitHub Pages: production and the /cycling-buddy-sg-preview/ channel
+  'https://cyclingbuddysg.com',            // production
+  'https://preview.cyclingbuddysg.com',    // preview
+]);
 
 export const LIMITS = Object.freeze({
   maxBodyBytes: 32 * 1024,       // a 400-vertex path + 2000-char note is well under 20 KiB
@@ -46,11 +57,13 @@ const ID_RE = /^[A-Za-z0-9-]{1,64}$/;          // server ids are crypto.randomUU
 const DEVICE_RE = /^[A-Za-z0-9-]{8,64}$/;      // client device token is a uuid (or its fallback)
 const APP_VERSION_RE = /^[A-Za-z0-9._-]{1,32}$/;
 
+// `origin` is an allowlisted request origin, or null (no Origin header): then no allow-origin is sent.
 const cors = origin => ({
-  'access-control-allow-origin': origin || '*',
+  ...(origin ? { 'access-control-allow-origin': origin } : {}),
   'access-control-allow-methods': 'GET,POST,OPTIONS',
   // Deliberately NOT `authorization`: the admin API is for curl/scripts, never a browser page.
   'access-control-allow-headers': 'content-type',
+  vary: 'Origin',
 });
 const json = (obj, status, origin, extra) => new Response(JSON.stringify(obj), {
   status: status || 200,
@@ -311,8 +324,10 @@ async function admin(request, env, origin, url, parts) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const origin = env.ALLOW_ORIGIN || request.headers.get('origin') || '*';
-    if (request.method === 'OPTIONS') return new Response(null, { headers: cors(origin) });
+    const requestOrigin = request.headers.get('origin');
+    const origin = requestOrigin && ALLOWED_ORIGINS.includes(requestOrigin) ? requestOrigin : null;
+    if (requestOrigin && !origin) return json({ error: 'origin_not_allowed' }, 403, null);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin) });
     const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api','feedback',...]
     const now = Date.now();
 
