@@ -17,6 +17,19 @@ for (const name of ['pcn', 'cpn', 'rail']) {
   if (!source.delta) problems.push(`${name}: source delta explanation missing`);
 }
 
+// Derived OSM layers built outside the normaliser (Overpass snapshots) are hash-locked too, so a
+// changed file cannot ship without a reviewed lock update and its freshness/review record.
+for (const name of ['mtb']) {
+  const entry = lock[name];
+  const output = `data/${name}.lines.geojson`;
+  if (!entry?.productionSha256) { problems.push(`${name}: productionSha256 lock missing`); continue; }
+  const actual = sha256(output);
+  if (actual !== entry.productionSha256) problems.push(`${output}: ${actual} != locked ${entry.productionSha256}`);
+  if (!/ODbL/.test(entry.licence || '')) problems.push(`${name}: ODbL licence missing`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.reviewedOn || '') || !entry.review) problems.push(`${name}: review record missing`);
+  if (!lock.freshness?.sources?.[name]?.capturedOn) problems.push(`${name}: freshness entry missing`);
+}
+
 if (lock.transform.implementation !== 'build/network-normalizer.mjs'
     || !fs.existsSync(path.join(ROOT, lock.transform.implementation))) {
   problems.push('network transform implementation is missing');
@@ -28,5 +41,5 @@ if (problems.length) {
   console.error(`\nDATA REPRODUCIBILITY FAILED: ${problems.length} issue(s)`);
   process.exitCode = 1;
 } else {
-  console.log('DATA REPRODUCIBILITY PASSED: production hashes, source identities, licences, transforms and deltas are locked');
+  console.log('DATA REPRODUCIBILITY PASSED: production hashes (PCN, CPN, Rail, MTB), source identities, licences, transforms and deltas are locked');
 }

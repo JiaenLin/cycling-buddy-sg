@@ -286,8 +286,8 @@ function checkDatasets() {
   closeTo(markers[0].geometry.coordinates[1], closureMeta.marker[1], 0.000001, 'closure marker latitude');
   assert(/^https:\/\//.test(closureMeta.active?.[0]?.url || ''), 'closures.meta.json: missing HTTPS source URL');
 
-  // Mountain-bike layer (OSM route=mtb relations + reserve-cluster mtb:scale ways). Free-format
-  // like crossings — not hash-locked — but shape, kinds, bounds and length are contract-checked.
+  // Mountain-bike layer (OSM route=mtb relations + graded ways in the MTB areas). Hash-locked by
+  // data-reproducibility.mjs; here shape, kinds, bounds and length are contract-checked.
   const mtb = readJson('data/mtb.lines.geojson');
   const mtbMeta = readJson('data/mtb.meta.json');
   assert(mtb.type === 'FeatureCollection' && Array.isArray(mtb.features), 'mtb.lines.geojson: expected FeatureCollection');

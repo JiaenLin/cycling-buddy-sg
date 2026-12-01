@@ -53,7 +53,8 @@
     "sources": {
       "pcn": { "capturedOn": "2025-10-01" },
       "cpn": { "capturedOn": "2025-07-01" },
-      "rail": { "capturedOn": "2026-07-17" }
+      "rail": { "capturedOn": "2026-07-17" },
+      "mtb": { "capturedOn": "2026-08-22", "warnAfterDays": 180, "failAfterDays": 365 }
     }
   },
   "closures": {
@@ -92,6 +93,13 @@
     "base": "OpenStreetMap via Overpass (relation route=mtb; way mtb:scale OR mtb:scale:imba), with graded ways kept only inside the real MTB areas (Chestnut/Dairy Farm/Bukit Timah, Pulau Ubin's Ketam Bike Park, Kent Ridge)",
     "licence": "OpenStreetMap ODbL",
     "snapshotAt": "2026-08-22",
+    "page": "https://www.openstreetmap.org/relation/1994023",
+    "osmRelations": [1994023, 1994006, 21066055, 1994005],
+    "productionSha256": "4a8cc8ed927fe7ec8052ef824e123e4db6fe5977405fb603dd51ef4971e12269",
+    "attribution": "About sheet, Data & maps paragraph: OpenStreetMap route=mtb routes and graded singletrack (ODbL); the same paragraph credits © OpenStreetMap contributors",
+    "reviewedOn": "2026-12-01",
+    "review": "v55 engineering review of the preview-only snapshot (it never went through CI): schema, counts, bounds, lengths and licence checked; every trail centroid falls in the Chestnut/Dairy Farm or Ketam (Pulau Ubin) clusters. Not verified on the ground or against NParks' list of designated mountain-bike trails. Known source issues: OSM way 267000122 is named 'Double Black Diamond Grade Trail' but graded 3 (black), and grades taken from mtb:scale are shifted onto the IMBA colours by gradeOf in the builder.",
+    "delivery": "Supplemental runtime asset: fetched with the map and cached by the service worker on first use, not precached in the eager offline shell.",
     "note": "Off-road mountain-bike layer: 4 named route=mtb relations (Chestnut Trail, Gangsa Trail, Gangsa Loop, Dairy Farm) plus difficulty-graded singletrack (grade 0-4 from mtb:scale:imba, else mtb:scale) in the northern reserves and Pulau Ubin's Ketam Bike Park. Trails outside the MTB-area bboxes and mis-tagged names (a fishing jetty, a WWII gun battery, a residential road) are dropped. Derived artifact needing a live Overpass fetch, so like graph.json it is not reproducible from the repository alone; the committed snapshot is the reviewed one."
   }
 }
