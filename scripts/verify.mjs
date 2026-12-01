@@ -462,18 +462,36 @@ function checkServiceWorker() {
   const required = [
     './', 'index.html', 'style.css', 'app.js', 'router.js', 'metrics.js', 'manifest.webmanifest',
     'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css',
-    'data/pcn.lines.geojson', 'data/pcn.meta.json', 'data/cpn.lines.geojson', 'data/cpn.meta.json',
+    'data/pcn.lines.geojson', 'data/pcn.meta.json', 'data/cpn.meta.json',
     'data/rail.lines.geojson', 'data/rail.meta.json', 'data/parks.polys.geojson', 'data/parks.meta.json',
     'data/mrt.json',
     'data/racks.points.geojson', 'data/racks.meta.json', 'data/closures.geojson', 'data/closures.meta.json',
-    'data/wx.zones.geojson'
+    'data/mtb.meta.json', 'data/wx.zones.geojson'
   ];
   for (const asset of required) assert(assets.includes(asset), `sw.js: required shell asset omitted: ${asset}`);
   assert(!assets.includes('data/graph.json'), 'sw.js: graph.json must not be eagerly precached');
+  // cbsg-v56 shell diet: CPN (1.3 MB) and the other startup map data are not shell assets; install
+  // warms them best-effort and the fetch handler caches them on first use, in the same versioned cache.
+  const warm = [...(source.match(/const WARM\s*=\s*\[([^\]]*)\]/)?.[1] || '').matchAll(/'([^']+)'/g)].map(match => match[1]);
+  const supplemental = readJson('release/deployment-assets.json').supplementalRuntimeAssets;
+  assert(warm.includes('data/cpn.lines.geojson') && !assets.includes('data/cpn.lines.geojson'),
+    'sw.js: data/cpn.lines.geojson must be warmed at install, not an eager shell asset');
+  for (const file of warm) {
+    assert(!assets.includes(file) && supplemental.includes(file) && fs.existsSync(path.join(ROOT, file)),
+      `sw.js: warmed file ${file} must exist, stay out of the shell and be a supplemental runtime asset`);
+  }
+  assert(!warm.includes('data/graph.json') && !warm.includes('data/mtb.lines.geojson'),
+    'sw.js: graph.json and the MTB lines (off by default) are cached on first use only, never warmed');
   assert((source.match(/self\.skipWaiting\(\)/g) || []).length === 1
     && /message[\s\S]*SKIP_WAITING[\s\S]*self\.skipWaiting\(\)/.test(source),
   'sw.js: skipWaiting must occur only after the explicit update message');
-  assert(/new Request\(u, \{cache: 'reload'\}\)/.test(source), 'sw.js: atomic reload precache guard missing');
+  // Precache revalidates every asset with the server ({cache:'no-cache'}: a 304 reuses the HTTP copy the
+  // page just loaded, a changed file is refetched), so a version bump never stores stale files. The
+  // warm step is best-effort: a failed warm must not fail install.
+  assert(source.includes("const fresh = u => new Request(u, {cache: 'no-cache'})")
+    && source.includes('c.addAll(SHELL_ASSETS.map(fresh))')
+    && /WARM\.map\(u => c\.add\(fresh\(u\)\)\.catch\(\(\) => \{\}\)\)/.test(source),
+  'sw.js: precache must revalidate (no-cache) and warm optional data best-effort');
   // Preview and production share the origin jiaenlin.github.io; CacheStorage is per-origin, so caches
   // must be namespaced per channel and activate must reap ONLY this channel's own caches — otherwise a
   // newer preview deploy wipes production's offline shell (the v42→v43 incident).

@@ -1,6 +1,6 @@
 /* Cycling Buddy SG PWA service worker — offline app shell + runtime basemap tile cache
    © 2026 Lin Jiaen · All rights reserved */
-const VERSION = 'cbsg-v55';
+const VERSION = 'cbsg-v56';
 
 // Preview and production are served from the SAME origin (jiaenlin.github.io) under different
 // sub-paths (/cycling-buddy-sg/ and /cycling-buddy-sg-preview/). CacheStorage is per-ORIGIN, so
@@ -22,28 +22,32 @@ const SHELL_ASSETS = [
   './', 'index.html', 'style.css', 'app.js', 'router.js', 'metrics.js', 'manifest.webmanifest',
   'feedback.html', 'feedback.css', 'feedback.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/goatcounter-count.js',
-  'data/pcn.lines.geojson', 'data/pcn.meta.json',
-  'data/cpn.lines.geojson', 'data/cpn.meta.json',
+  'data/pcn.lines.geojson', 'data/pcn.meta.json', 'data/cpn.meta.json',
   'data/rail.lines.geojson', 'data/rail.meta.json',
   'data/parks.polys.geojson', 'data/parks.meta.json',
   'data/mrt.json',
   'data/racks.points.geojson', 'data/racks.meta.json',
   'data/crossings.json',
-  'data/closures.geojson', 'data/closures.meta.json',
+  'data/closures.geojson', 'data/closures.meta.json', 'data/mtb.meta.json',
   'data/wx.zones.geojson',
   'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-192-maskable.png', 'icons/icon-512-maskable.png',
   'icons/apple-touch-icon.png'
 ];
+// Map data drawn at startup but not required by the shell (CPN is 1.3 MB). Install warms it best-effort,
+// so one online visit leaves it offline-ready; else it is cached on first use, like graph.json and the
+// MTB lines (loaded when that layer is turned on). A new VERSION refetches it: never stale.
+const WARM = ['data/cpn.lines.geojson', 'data/rideable.lines.geojson'];
 
 self.addEventListener('install', e => {
   // Precache and then WAIT (no auto-skipWaiting): the page shows an "update" pill and the user
   // chooses when to switch, so a new version never reloads someone mid-ride.
-  // {cache:'reload'} forces each asset from the network, not the HTTP cache — otherwise a version
-  // bump can precache stale files and ship a half-updated app.
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(
-    SHELL_ASSETS.map(u => new Request(u, {cache: 'reload'}))
-  )));
+  // {cache:'no-cache'} revalidates every asset with the server (ETag) instead of trusting the HTTP
+  // cache, so a version bump never precaches stale files; unchanged files come back 304, so a first
+  // visit no longer downloads everything the page just loaded a second time.
+  const fresh = u => new Request(u, {cache: 'no-cache'});
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_ASSETS.map(fresh))
+    .then(() => Promise.all(WARM.map(u => c.add(fresh(u)).catch(() => {}))))));
 });
 
 // The page posts this when the user taps "refresh" on the update pill.
@@ -102,12 +106,12 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Same-origin static assets -> cache-first, scoped to this channel's SHELL cache
+  // Same-origin static assets -> cache-first, scoped to this channel's SHELL cache. Only an ok response
+  // is stored, so a 404/503 never stands in for CPN or the graph for the rest of a version.
   if(sameOrigin){
     e.respondWith(
       caches.open(SHELL).then(cache => cache.match(req).then(hit => hit || fetch(req).then(res => {
-        const copy = res.clone();
-        cache.put(req, copy);
+        if(res.ok) cache.put(req, res.clone());
         return res;
       }).catch(() => hit)))
     );

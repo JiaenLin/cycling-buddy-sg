@@ -27,6 +27,7 @@ let PARKS_META=null, RACKS_META=null, RACK_FEATURES=[], nearRack=null, CLOSURES_
 let MTB_META=null;
 const hidden = new Set();
 const VIS = {cpn:true, rail:true, parks:true, racks:true, closures:true, mtb:false};   // layer visibility (MTB starts off)
+let mtbAsked = false;   // MTB lines load only once the layer is first turned on
 let user=null, nearest=null, locActive=false, pendingStartLoc=false;
 // routing
 let routeMode=false, graphReady=false, graphLoading=null;
@@ -86,6 +87,9 @@ geo.on('trackuserlocationend', () => setLocActive(false));
 
 map.on('style.load', addLayers);          // fires on first load and after every setStyle
 map.on('load', () => { mapLoaded=true; tryFit(); resumeRec(); });
+// Log map errors as MapLibre does, minus its own aborts and loads cancelled as the rider leaves the page.
+let leaving=false; addEventListener('pagehide',()=>leaving=true); addEventListener('pageshow',()=>leaving=false);
+map.on('error',e=>{ const x=e.error; if(!leaving && !/AbortError/.test(x?x.name+x.message:'')) console.error(x); });
 
 // Tap popups for map features share one look: the pcn-popup card at the tap point.
 const pcnPopup=(e,html,w)=>new maplibregl.Popup({className:'pcn-popup', closeButton:true, maxWidth:(w||240)+'px'}).setLngLat(e.lngLat).setHTML(html).addTo(map);
@@ -169,6 +173,10 @@ function mtbPopupHtml(f){
 
 function addLayers(){
   const dark = isDark();
+  // Every line layer below shares this spec shape: round joins, round caps unless given, an optional
+  // filter and an optional visibility (layers without one start visible). Added once, in call order.
+  const line = (id, source, paint, vis, filter, cap) => { if(!map.getLayer(id)) map.addLayer({id, type:'line', source, ...(filter?{filter}:{}),
+    layout:{'line-join':'round', 'line-cap':cap||'round', ...(vis?{visibility:vis}:{})}, paint}); };
 
   // Parks & nature reserves — added first so they sit at the bottom: an area wash under every
   // line. Reserves get the same hue at a heavier opacity (more green = wilder), which keeps the
@@ -198,31 +206,26 @@ function addLayers(){
   const cpnVis = VIS.cpn ? 'visible' : 'none';
 
   // Secondary network: LTA cycling paths — drawn beneath the park connectors so the PCN stays dominant
-  if(!map.getLayer('cpn-casing')) map.addLayer({id:'cpn-casing',type:'line',source:'cpn',
-    layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnCasing,'line-width':wCpnC,'line-opacity':0.75}});
-  if(!map.getLayer('cpn-line')) map.addLayer({id:'cpn-line',type:'line',source:'cpn',
-    layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9}});
+  line('cpn-casing','cpn',{'line-color':cpnCasing,'line-width':wCpnC,'line-opacity':0.75},cpnVis);
+  line('cpn-line','cpn',{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9},cpnVis);
 
   // Rideable-network gap-fill: OSM cycling paths the router can use that the LTA layer doesn't draw.
   // Rendered identically to the LTA cycling paths (same colour, casing, widths) and toggled with them,
   // so the map shows everything you can actually ride. Source: data/rideable.lines.geojson (ODbL).
   if(!map.getSource('rideable')) map.addSource('rideable',{type:'geojson',data:'data/rideable.lines.geojson'});
-  if(!map.getLayer('rideable-casing')) map.addLayer({id:'rideable-casing',type:'line',source:'rideable',
-    layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnCasing,'line-width':wCpnC,'line-opacity':0.75}});
-  if(!map.getLayer('rideable-line')) map.addLayer({id:'rideable-line',type:'line',source:'rideable',
-    layout:{'line-join':'round','line-cap':'round','visibility':cpnVis}, paint:{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9}});
+  line('rideable-casing','rideable',{'line-color':cpnCasing,'line-width':wCpnC,'line-opacity':0.75},cpnVis);
+  line('rideable-line','rideable',{'line-color':cpnColor,'line-width':wCpn,'line-opacity':0.9},cpnVis);
 
   // Mountain-bike trails (OSM; not routable): solid = named route, dashed = graded singletrack. Above the
   // cycling paths, below the PCN. The GeoJSON is a runtime asset, kept out of the eager offline shell.
   const mtbColor = getVar('--mtb') || (dark ? '#FB6E3C' : '#C2410C');
   const wMtb  = ['interpolate',['linear'],['zoom'], 11,1.2, 14,2.4, 17,4.2];
   const wMtbC = ['interpolate',['linear'],['zoom'], 11,2.6, 14,4.2, 17,6.6];
-  const mtbLine = (id,cap,paint,kind) => { if(!map.getLayer(id)) map.addLayer({id,type:'line',source:'mtb',...(kind?{filter:['==',['get','kind'],kind]}:{}),
-    layout:{'line-join':'round','line-cap':cap,'visibility':VIS.mtb?'visible':'none'}, paint}); };
-  if(!map.getSource('mtb')) map.addSource('mtb',{type:'geojson',data:'data/mtb.lines.geojson'});
-  mtbLine('mtb-casing','round',{'line-color':casing,'line-width':wMtbC,'line-opacity':0.7});
-  mtbLine('mtb-trail','butt',{'line-color':mtbColor,'line-width':wMtb,'line-dasharray':[1.6,1.2],'line-opacity':0.95},'trail');
-  mtbLine('mtb-route','round',{'line-color':mtbColor,'line-width':wMtb,'line-opacity':0.95},'route');
+  const mtbVis = VIS.mtb ? 'visible' : 'none';
+  if(!map.getSource('mtb')) map.addSource('mtb',{type:'geojson',data:mtbAsked?'data/mtb.lines.geojson':emptyFC()});
+  line('mtb-casing','mtb',{'line-color':casing,'line-width':wMtbC,'line-opacity':0.7},mtbVis);
+  line('mtb-trail','mtb',{'line-color':mtbColor,'line-width':wMtb,'line-dasharray':[1.6,1.2],'line-opacity':0.95},mtbVis,['==',['get','kind'],'trail'],'butt');
+  line('mtb-route','mtb',{'line-color':mtbColor,'line-width':wMtb,'line-opacity':0.95},mtbVis,['==',['get','kind'],'route']);
 
   // Rail Corridor: the former KTM railway (heritage trail) — a distinct dashed "sleeper" line, above CPN, below the park connectors
   const railColor = getVar('--rail') || (dark ? '#DDD2C0' : '#4A3226');
@@ -230,18 +233,13 @@ function addLayers(){
   const wRailC = ['interpolate',['linear'],['zoom'], 10,3.4, 13,5.0, 16,7.6];
   const railVis = VIS.rail ? 'visible' : 'none';
   if(!map.getSource('rail')) map.addSource('rail',{type:'geojson',data:'data/rail.lines.geojson'});
-  if(!map.getLayer('rail-casing')) map.addLayer({id:'rail-casing',type:'line',source:'rail',
-    layout:{'line-join':'round','line-cap':'round','visibility':railVis}, paint:{'line-color':casing,'line-width':wRailC,'line-opacity':0.9}});
-  if(!map.getLayer('rail-open')) map.addLayer({id:'rail-open',type:'line',source:'rail',filter:['==',['get','status'],'open'],
-    layout:{'line-join':'round','line-cap':'butt','visibility':railVis}, paint:{'line-color':railColor,'line-width':wRail,'line-dasharray':[2.4,1.2]}});
-  if(!map.getLayer('rail-closed')) map.addLayer({id:'rail-closed',type:'line',source:'rail',filter:['==',['get','status'],'closed'],
-    layout:{'line-join':'round','line-cap':'butt','visibility':railVis}, paint:{'line-color':railColor,'line-width':wRail,'line-dasharray':[1,2.2],'line-opacity':0.55}});
+  line('rail-casing','rail',{'line-color':casing,'line-width':wRailC,'line-opacity':0.9},railVis);
+  line('rail-open','rail',{'line-color':railColor,'line-width':wRail,'line-dasharray':[2.4,1.2]},railVis,['==',['get','status'],'open'],'butt');
+  line('rail-closed','rail',{'line-color':railColor,'line-width':wRail,'line-dasharray':[1,2.2],'line-opacity':0.55},railVis,['==',['get','status'],'closed'],'butt');
 
   // Primary network: park connectors
-  if(!map.getLayer('pcn-casing')) map.addLayer({id:'pcn-casing',type:'line',source:'pcn',filter:loopFilter(),
-    layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':casing,'line-width':wCase,'line-opacity':0.9}});
-  if(!map.getLayer('pcn-line')) map.addLayer({id:'pcn-line',type:'line',source:'pcn',filter:loopFilter(),
-    layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':colorExpr,'line-width':wLine}});
+  line('pcn-casing','pcn',{'line-color':casing,'line-width':wCase,'line-opacity':0.9},0,loopFilter());
+  line('pcn-line','pcn',{'line-color':colorExpr,'line-width':wLine},0,loopFilter());
 
   // Cycling closures / diversions. We DON'T reroute or trace the schematic official detour (that
   // was wrong twice). Instead we flag the affected stretch of the existing loop: a red "diversion
@@ -252,27 +250,20 @@ function addLayers(){
   const closuresVis = VIS.closures ? 'visible' : 'none';
   // A translucent red highlight over the affected pink stretch (drawn on top → the pink glows red).
   // Deliberately no line-blur / no extreme width: kept to normal line params like every other layer.
-  if(!map.getLayer('risk-glow')) map.addLayer({id:'risk-glow',type:'line',source:'closures',filter:['==',['get','kind'],'risk'],
-    layout:{'line-join':'round','line-cap':'round','visibility':closuresVis},
-    paint:{'line-color':closedGlow,
-      'line-width':['interpolate',['linear'],['zoom'],11,5,14,10,17,16],
-      'line-opacity':0.45}});
+  line('risk-glow','closures',{'line-color':closedGlow,'line-width':['interpolate',['linear'],['zoom'],11,5,14,10,17,16],'line-opacity':0.45},
+    closuresVis,['==',['get','kind'],'risk']);
 
   if(!map.getLayer('near-line')) map.addLayer({id:'near-line',type:'line',source:'nearest',filter:['==','$type','LineString'],
     paint:{'line-color': dark?'#EAF2ED':'#15211B','line-width':2,'line-dasharray':[1,2],'line-opacity':0.7}});
   if(!map.getLayer('near-pt')) map.addLayer({id:'near-pt',type:'circle',source:'nearest',filter:['==','$type','Point'],
     paint:{'circle-radius':5,'circle-color':['get','color'],'circle-stroke-width':2,'circle-stroke-color': dark?'#141D19':'#ffffff'}});
-  if(!map.getLayer('track-line')) map.addLayer({id:'track-line',type:'line',source:'track',
-    layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':getVar('--rec'),'line-width':5,'line-opacity':0.95}});
+  line('track-line','track',{'line-color':getVar('--rec'),'line-width':5,'line-opacity':0.95});
 
   // planned route — on top of everything
   if(!map.getSource('route')) map.addSource('route',{type:'geojson',data:emptyFC()});
-  if(!map.getLayer('route-casing')) map.addLayer({id:'route-casing',type:'line',source:'route',
-    layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':dark?'#04202e':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,6,16,12],'line-opacity':0.95}});
-  if(!map.getLayer('route-line')) map.addLayer({id:'route-line',type:'line',source:'route',
-    layout:{'line-join':'round','line-cap':'round'}, paint:{
-      'line-color':['match',['get','kind'], 'road', ROUTE_ROAD, 'foot', ROUTE_FOOT, getVar('--accent')],
-      'line-width':['interpolate',['linear'],['zoom'],11,3.5,16,7.5]}});
+  line('route-casing','route',{'line-color':dark?'#04202e':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,6,16,12],'line-opacity':0.95});
+  line('route-line','route',{'line-color':['match',['get','kind'], 'road', ROUTE_ROAD, 'foot', ROUTE_FOOT, getVar('--accent')],
+    'line-width':['interpolate',['linear'],['zoom'],11,3.5,16,7.5]});
   // direction arrowheads along the route, shown in navigation overview (nav stage 2)
   if(!map.hasImage('nav-arrow')){
     const s=20, cv=document.createElement('canvas'); cv.width=cv.height=s; const cx=cv.getContext('2d');
@@ -432,7 +423,7 @@ function tryFit(){
   // A locate tapped before this first fit owns the camera: MapLibre reads any non-geolocate move
   // as a pan, dropping ACTIVE_LOCK to BACKGROUND and throwing the rider back to the island view.
   if(geo._watchState && geo._watchState !== 'OFF') return;
-  map.fitBounds(META.bounds, {padding:{top:80,bottom:180,left:40,right:40}, duration:0});
+  map.fitBounds(META.bounds, {...FRAME_PAD, duration:0});
 }
 
 // ---------- geolocation & nearest ----------
@@ -935,9 +926,9 @@ function stopRec(){
   if(track.length>1){ show('viewSum'); ping('ride-saved'); markActive(); } else { show('viewNearest'); toast('Ride too short to save'); }
   if(renderPendingUpdate) renderPendingUpdate();
 }
-function buildGPX(){
-  const pts=track.map(p=>`<trkpt lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}"></trkpt>`).join('');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cycling Buddy SG" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>PCN ride ${new Date().toISOString().slice(0,10)}</name><trkseg>${pts}</trkseg></trk></gpx>`;
+function buildGPX(coords=track, kind='ride'){   // the recorded ride, or a planned route ([lng,lat] points)
+  const pts=coords.map(p=>`<trkpt lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}"></trkpt>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cycling Buddy SG" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>PCN ${kind} ${today()}</name><trkseg>${pts}</trkseg></trk></gpx>`;
 }
 // Crash-safe recording: persist the live track so a reload / mobile tab-eviction never loses a ride.
 function persistRec(){ if(!recording) return; try{ localStorage.setItem(storeKey('rec'), JSON.stringify({v:1, track, recDist, recStartEpoch})); }catch(e){} }
@@ -989,6 +980,7 @@ const EXTRAS={
   cpn:{meta:()=>CPN_META, label:'cycling paths', name:'Cycling paths', c:'cpn',
     val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetCpnKm',m.total_km.toFixed(1)), ids:['cpn-line','cpn-casing','rideable-line','rideable-casing']},
   mtb:{meta:()=>MTB_META, label:'mountain bike trails', name:'NParks MTB trails', c:'mtb', note:MTB_LINK('lrow-note','Designated · check closures'),
+    after:()=>{ if(VIS.mtb && !mtbAsked){ mtbAsked=true; map.getSource('mtb').setData('data/mtb.lines.geojson'); } },
     val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetMtbKm',m.total_km.toFixed(1)), ids:['mtb-casing','mtb-trail','mtb-route']},
   parks:{meta:()=>PARKS_META, label:'parks and nature reserves', frame:'parks', name:'Parks &amp; reserves', c:'park',
     val:m=>m.total_km2.toFixed(1)+' km²', sheet:m=>{ setText('sheetParks',m.count); setText('sheetParkKm2',m.total_km2.toFixed(1)); }, ids:['parks-fill','parks-line']},
@@ -1033,7 +1025,7 @@ function zoomLoop(i){
   if(!PCN_FEATURES.length) return;
   const b=new maplibregl.LngLatBounds();
   for(const f of PCN_FEATURES){ if(f.properties.loop!==i) continue; for(const c of f.geometry.coordinates) b.extend(c); }
-  if(!b.isEmpty()) map.fitBounds(b, {padding:{top:80,bottom:180,left:40,right:40}, maxZoom:15});
+  if(!b.isEmpty()) map.fitBounds(b, {...FRAME_PAD, maxZoom:15});
 }
 function fillStats(){
   // dock dropped the PCN stat row (calmer default); the figure now lives only in the About sheet
@@ -1111,13 +1103,13 @@ $('locBtn').addEventListener('click', ()=>{
 $('recBtn').addEventListener('click', ()=> recording?stopRec():startRec());
 $('stopBtn').addEventListener('click', stopRec);
 $('doneBtn').addEventListener('click', ()=>show('viewNearest'));
+// Save a Blob as a download (ride and route GPX, and the share image where sharing files isn't offered).
+function saveBlob(blob, name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+const gpxBlob=gpx=>new Blob([gpx],{type:'application/gpx+xml'}), today=()=>new Date().toISOString().slice(0,10);
 $('gpxBtn').addEventListener('click', ()=>{
   try{
-    const blob=new Blob([buildGPX()],{type:'application/gpx+xml'});
-    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download='pcn-ride-'+new Date().toISOString().slice(0,10)+'.gpx';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    saveBlob(gpxBlob(buildGPX()), 'pcn-ride-'+today()+'.gpx');
     toast('GPX downloaded');
     ping('gpx-export');
   }catch(err){ toast('Couldn’t export on this device'); }
@@ -1656,11 +1648,7 @@ $('rtClrBtn').addEventListener('click', ()=>{ stopNav(); clearRoutePoints(); set
 $('rtGpxBtn').addEventListener('click', ()=>{
   if(!routeResult) return;
   try{
-    const pts=routeResult.coords.map(c=>`<trkpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}"></trkpt>`).join('');
-    const gpx=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cycling Buddy SG" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>PCN route ${new Date().toISOString().slice(0,10)}</name><trkseg>${pts}</trkseg></trk></gpx>`;
-    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([gpx],{type:'application/gpx+xml'}));
-    a.download='pcn-route-'+new Date().toISOString().slice(0,10)+'.gpx';
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    saveBlob(gpxBlob(buildGPX(routeResult.coords,'route')), 'pcn-route-'+today()+'.gpx');
     toast('Route GPX downloaded');
   }catch(err){ toast('Couldn’t export on this device'); }
 });
@@ -1750,7 +1738,7 @@ function shareImage(coords, meta, filename){
     if(navigator.canShare && navigator.canShare({files:[file]})){
       try{ await navigator.share({files:[file], title:'Cycling Buddy SG', text:meta.share||'Cycling Buddy SG'}); return; }catch(e){ if(e && e.name==='AbortError') return; }
     }
-    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+    saveBlob(blob, filename);
     toast('Image saved');
   }, 'image/png');
 }

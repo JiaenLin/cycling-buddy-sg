@@ -34,5 +34,7 @@ The tunnel dies when you stop the command; use it only for quick phone checks.
 - **Basemap:** OpenFreeMap (`tiles.openfreemap.org`) — free for production use, no API key,
   no usage limits. Self-hosting remains an option if it ever goes away.
 - MapLibre is pinned in `vendor/` — no CDN dependency.
-- The service worker (`sw.js`) precaches the app shell + your PCN/CPN data and runtime-caches
+- The service worker (`sw.js`) precaches the app shell (including the PCN data), warms the CPN and
+  rideable data best-effort at install (cached on first use otherwise; the MTB lines load only when
+  that layer is turned on), and runtime-caches
   basemap tiles, so once loaded the app works offline in the areas you've viewed.
