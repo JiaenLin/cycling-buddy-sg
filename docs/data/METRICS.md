@@ -45,12 +45,23 @@ and it is never sent anywhere. The full list of event names lives in
 [release/health-privacy.json](../../release/health-privacy.json), and a unit test fails if the code
 and that list drift apart.
 
-**Preview vs production.** Preview is served from the same origin as production, so it shares
-localStorage. On preview (`/cycling-buddy-sg-preview/`), every event, including the six older ones
+**Preview vs production.** Preview is the `preview.cyclingbuddysg.com` host, or the old
+`/cycling-buddy-sg-preview/` sub-path (which shares production's origin and localStorage). On
+preview, every event, including the six older ones
 (`route-planned` and the rest), is prefixed `preview/`, for example `preview/active-week`, and its
 state is stored under its own key. This keeps the production rows exactly as they are and lets you
 check the events on preview before promoting a release. Reading production means reading the rows
 **without** the prefix.
+
+**The domain move (cbsg-v56).** Page views keep their paths on every host: production is counted as
+`/cycling-buddy-sg/` on https://cyclingbuddysg.com/ as on the old address, and preview as
+`/cycling-buddy-sg-preview/` (`goatcounter.path` in index.html). Two more events, name only:
+`handoff-out` when the old address sends a rider on (automatically, or from the "We've moved" sheet
+or a copied transfer link) and `handoff-in` when the new address receives a transfer; that load
+counts `handoff-in` instead of a page view, so a move is not two visits. The weekly record
+`cbsg.active` moves with the rider, so a moved rider is not counted again as `first-active` and
+keeps their `retained-w4` week; in the week of the move, `active-week` is not sent twice. See
+[DOMAIN_MOVE.md](../operations/DOMAIN_MOVE.md).
 
 ## Reading it on the GoatCounter dashboard
 

@@ -44,10 +44,23 @@ Browser geolocation --> in-memory map/route/recording --> local GPX download
                          for crash-resume, removed when the ride stops)
 ```
 
-Production and preview are served from one shared origin, `https://jiaenlin.github.io`, along with
-every other GitHub Pages site of the account. localStorage, CacheStorage and permissions such as
-geolocation are origin-wide. Channels avoid collisions by naming only: per-channel cache names and
-a `preview:` key prefix. See `docs/operations/RELEASE_CHANNELS.md`.
+On the legacy address, production and preview are served from one shared origin,
+`https://jiaenlin.github.io`, along with every other GitHub Pages site of the account. localStorage,
+CacheStorage and permissions such as geolocation are origin-wide. Channels avoid collisions by naming
+only: per-channel cache names and a `preview:` key prefix. From cbsg-v56 production is
+`https://cyclingbuddysg.com` and preview `https://preview.cyclingbuddysg.com`: separate origins, so
+real isolation. See `docs/operations/RELEASE_CHANNELS.md`.
+
+Domain move handoff (`handoff.js`, the receiver in `index.html`; `docs/operations/DOMAIN_MOVE.md`).
+Saved places and a few settings travel from the old origin to the new one in the URL fragment, which
+is never sent to a server, a Referer or GoatCounter, and is removed from the address bar on arrival.
+Anyone can craft such a link, so the receiver treats it as untrusted input: a strict whitelist of keys
+and value shapes (no markup characters in names; theme, vote code, week labels by pattern), a size
+limit, merge-only writes (existing entries win; settings only when absent; nothing deleted), and no
+code path that renders the values as HTML. The worst a crafted link can do is add up to the free
+saved/recent slots with odd names and fill settings a rider never set. The kill switch is
+`handoff.json` on the new origin, fetched live (never from a service-worker cache) with a 3 s
+timeout; crawlers and automated browsers never hand off.
 
 Map tile requests necessarily reveal the viewed tile area to OpenFreeMap. The live forecast request
 is the same generic islandwide request for every user; the nearest zone is selected locally. A GPX
