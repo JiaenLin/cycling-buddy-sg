@@ -76,12 +76,18 @@ self.addEventListener('fetch', e => {
   // so counts always register and the tile cache stays clean. (gc.zgo.at kept for older clients.)
   if(url.hostname === 'gc.zgo.at' || url.hostname.endsWith('.goatcounter.com')) return;
 
-  // App navigations -> serve the matching cached page (offline-first). The feedback page is its own
-  // document, so route it there; everything else is the main app shell. Reads are scoped to this
-  // channel's SHELL cache so a stray same-origin cache from the other channel can never be served.
+  // App navigations -> serve the matching cached page (offline-first). The feedback and "What we
+  // collect" pages are their own documents, so route them there; everything else is the main app
+  // shell. Reads are scoped to this channel's SHELL cache so a stray same-origin cache from the other
+  // channel can never be served. what-we-collect.html is kept out of the eager shell (offline-shell
+  // byte budget), so it is cached the first time it opens online and then works offline too.
   if(req.mode === 'navigate'){
-    const page = url.pathname.endsWith('/feedback.html') ? 'feedback.html' : 'index.html';
-    e.respondWith(caches.open(SHELL).then(c => c.match(page)).then(r => r || fetch(req)));
+    const page = url.pathname.endsWith('/feedback.html') ? 'feedback.html'
+      : url.pathname.endsWith('/what-we-collect.html') ? 'what-we-collect.html' : 'index.html';
+    e.respondWith(caches.open(SHELL).then(c => c.match(page).then(r => r || fetch(req).then(res => {
+      if(page === 'what-we-collect.html' && res && res.ok && !res.redirected) c.put(page, res.clone());
+      return res;
+    }))));
     return;
   }
 

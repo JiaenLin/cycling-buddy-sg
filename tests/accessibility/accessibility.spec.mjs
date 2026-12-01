@@ -79,6 +79,22 @@ test('visible first-party controls meet WCAG 2.2 minimum target size', async ({ 
   }
 });
 
+test('the What we collect page meets automated WCAG 2.2 AA checks in light and dark, with large-enough header targets', async ({ page }) => {
+  for (const theme of ['light', 'dark']) {
+    await page.addInitScript(value => { try { localStorage.setItem('theme', value); } catch {} }, theme);
+    await page.goto('/what-we-collect.html', { waitUntil: 'load' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await expectNoViolations(page, `What we collect (${theme})`);
+  }
+  for (const control of [page.locator('header a.iconbtn'), page.locator('header a.wc-lang')]) {
+    const box = await control.boundingBox();
+    expect(box.width).toBeGreaterThanOrEqual(24);
+    expect(box.height).toBeGreaterThanOrEqual(24);
+  }
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Back to the map' }).first()).toBeFocused();
+});
+
 test('reduced-motion preference removes first-party animation and transition duration', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openArtifact(page);

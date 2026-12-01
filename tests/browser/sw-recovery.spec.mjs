@@ -151,4 +151,29 @@ test.describe('forward-versioned service-worker recovery drill', () => {
     expect(finalState.caches).not.toContain('cbsg-drill-old-prod-shell');
     expect(finalState.caches).not.toContain('cbsg-drill-bad-prod-shell');
   });
+
+  test('serves the What we collect page as itself and keeps it working offline after one online view', async ({ page, context }) => {
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => window.registrationReady);
+    await page.reload();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+
+    await page.goto(`${origin}/what-we-collect.html`, { waitUntil: 'load' });
+    await expect(page.locator('h1')).toHaveText('What we collect');   // the page, not the map shell
+    await expect.poll(() => page.evaluate(async () => Boolean(await caches.match('/what-we-collect.html')))).toBe(true);
+    await expect.poll(() => page.evaluate(async () => Boolean(await caches.match('/what-we-collect.css')))).toBe(true);
+
+    await context.setOffline(true);
+    try {
+      await page.reload({ waitUntil: 'load' });
+      await expect(page.locator('h1')).toHaveText('What we collect');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');            // page script from cache
+      expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(233, 237, 231)'); // tokens from cache
+      await page.goto(`${origin}/feedback.html`, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('h1')).toHaveText('Feedback');                               // precached document page unchanged
+    } finally {
+      await context.setOffline(false);
+    }
+  });
 });
