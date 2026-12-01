@@ -29,7 +29,14 @@ GitHub repository --reviewed immutable commit--> GitHub Pages / production branc
 
 Browser geolocation --> in-memory map/route/recording --> local GPX download
                                       (no project server, account or cloud sync)
+                                      (ride in progress also kept in on-device localStorage
+                                       for crash-resume, removed when the ride stops)
 ```
+
+Production and preview are served from one shared origin, `https://jiaenlin.github.io`, along with
+every other GitHub Pages site of the account. localStorage, CacheStorage and permissions such as
+geolocation are origin-wide. Channels avoid collisions by naming only: per-channel cache names and
+a `preview:` key prefix. See `docs/operations/RELEASE_CHANNELS.md`.
 
 Map tile requests necessarily reveal the viewed tile area to OpenFreeMap. The live forecast request
 is the same generic islandwide request for every user; the nearest zone is selected locally. A GPX
@@ -47,6 +54,7 @@ or background location upload.
 | Route safety regression | Cyclist directed onto unsafe/inaccessible route | Expressway exclusion, fixed route fixtures, road warning, closure layers, Tier 3 gate | Independent routing-core package, route-contract corpus and field validation |
 | Location/ride disclosure | Physical privacy and safety harm | Local-only processing and export, synthetic monitoring, no identifiers | Explicit opt-in, minimisation, encryption, deletion/export controls and DPIA before any sync feature |
 | Third-party outage | Map/weather degradation | Offline shell/data, synthetic monitoring, weather fail-closed behaviour | Provider abstraction, documented degraded modes and multi-provider strategy where justified |
+| Shared GitHub Pages origin | Preview, or any other Pages site of the account, can read and overwrite production localStorage (including a ride in progress) and CacheStorage, and inherits the geolocation grant | Both channels run the same reviewed SHA. Per-channel cache names and the `preview:` key prefix prevent accidental collisions but are not a security boundary. Nothing secret is stored client-side | Move preview (or production) to its own origin before storing any account, token, synced data or other secret in the browser |
 | Denial of storage through tile cache | Offline failure/device pressure | 800-entry tile cap and versioned cache cleanup | Quotas per platform adapter and storage-pressure telemetry that contains no user content |
 
 ## Tier 3 review questions
