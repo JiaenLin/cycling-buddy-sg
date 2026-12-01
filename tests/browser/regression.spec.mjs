@@ -617,6 +617,40 @@ test('renders a shareable route image (PNG)', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('weekly-active counting: one active-week per device per week, event names only, no referrer', async ({ page }) => {
+  const errors = await openArtifact(page);
+  const sent = () => page.evaluate(() => window.__gc.map(hit => hit.path));
+  await page.evaluate(() => {
+    window.__gc = [];
+    window.goatcounter = { count: hit => window.__gc.push(hit) };
+    localStorage.removeItem(storeKey('cbsg.active'));
+  });
+  // a planned route is a qualifying action: the first one of the week also opens the device's cohort
+  await page.getByRole('button', { name: 'Plan a ride' }).click();
+  await page.evaluate(() => { handleRouteClick([103.7859, 1.4370]); handleRouteClick([103.9040, 1.4043]); });
+  await expect.poll(sent).toEqual(['route-planned', 'active-week', 'first-active']);
+  const hits = await page.evaluate(() => window.__gc);
+  expect(hits[0]).toEqual({ path: 'route-planned', title: 'route-planned', event: true, referrer: '' });
+  expect(hits[1]).toEqual({ path: 'active-week', title: 'active-week', event: true, referrer: '', no_session: true });
+  // the fixed test clock (2026-07-18T10:00Z, Saturday 18:00 in Singapore) is ISO week 2026-W29
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem(storeKey('cbsg.active')))))
+    .toEqual({ last: '2026-W29', first: '2026-W29' });
+  // starting and saving a ride in the same week sends only the ride's own event
+  await page.evaluate(() => {
+    window.__gc.length = 0;
+    setLocActive(true); startRec();
+    onPos({ coords: { latitude: 1.3000, longitude: 103.8000, accuracy: 5, speed: 4 }, timestamp: 1_000 });
+    onPos({ coords: { latitude: 1.3005, longitude: 103.8005, accuracy: 5, speed: 4 }, timestamp: 2_000 });
+    stopRec();
+  });
+  expect(await sent()).toEqual(['ride-saved']);
+  // on a device with no stored week, starting a ride on its own makes it active
+  await page.evaluate(() => { window.__gc.length = 0; localStorage.removeItem(storeKey('cbsg.active')); startRec(); });
+  expect(await sent()).toEqual(['active-week', 'first-active']);
+  await page.evaluate(() => stopRec());
+  expect(errors).toEqual([]);
+});
+
 test('an in-progress ride survives a reload (crash recovery)', async ({ page }) => {
   const errors = await openArtifact(page);
   await page.evaluate(() => {

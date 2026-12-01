@@ -24,8 +24,8 @@ GitHub repository --reviewed immutable commit--> GitHub Pages / production branc
                   +-------------------+---------------+------------------+
                   |                   |                                  |
                   v                   v                                  v
-          OpenFreeMap tiles    data.gov.sg forecast         GoatCounter page count
-          viewed tile area     generic islandwide API       page metadata, no ride trace
+          OpenFreeMap tiles    data.gov.sg forecast         GoatCounter page count + event names
+          viewed tile area     generic islandwide API       no ride trace, location or identifier
 
 Browser geolocation --> in-memory map/route/recording --> local GPX download
                                       (no project server, account or cloud sync)
@@ -35,6 +35,13 @@ Map tile requests necessarily reveal the viewed tile area to OpenFreeMap. The li
 is the same generic islandwide request for every user; the nearest zone is selected locally. A GPX
 is generated as a local download. The app has no ingestion API, database, login, advertising SDK,
 or background location upload.
+
+GoatCounter receives page views plus a fixed list of event names, enumerated in
+`release/health-privacy.json` (`productAnalytics.events`) and defined in
+[docs/data/METRICS.md](../data/METRICS.md). The weekly-active and retention events (`active-week`,
+`first-active`, `retained-w4`) are decided on the device from two ISO-week strings kept in
+localStorage; no device identifier is created, and the stored weeks are never transmitted. Preview
+shares production's origin, so its events carry a `preview/` prefix and use a separate storage key.
 
 ## Primary threats and controls
 
@@ -46,6 +53,7 @@ or background location upload.
 | Mixed/stale service-worker shell | Broken/offline client or update loop | Versioned complete precache, no automatic waiting-worker activation, exact asset manifest, recovery drill | Versioned API/data migrations and backward compatibility across supported app releases |
 | Route safety regression | Cyclist directed onto unsafe/inaccessible route | Expressway exclusion, fixed route fixtures, road warning, closure layers, Tier 3 gate | Independent routing-core package, route-contract corpus and field validation |
 | Location/ride disclosure | Physical privacy and safety harm | Local-only processing and export, synthetic monitoring, no identifiers | Explicit opt-in, minimisation, encryption, deletion/export controls and DPIA before any sync feature |
+| Analytics drift into tracking | An identifier, location or free text leaks to GoatCounter | Event name only, no referrer; fixed list in `release/health-privacy.json` pinned to the code by a unit test; `metrics.js` is Tier 3 | Any new event or payload field needs a privacy review and a contract update first |
 | Third-party outage | Map/weather degradation | Offline shell/data, synthetic monitoring, weather fail-closed behaviour | Provider abstraction, documented degraded modes and multi-provider strategy where justified |
 | Denial of storage through tile cache | Offline failure/device pressure | 800-entry tile cap and versioned cache cleanup | Quotas per platform adapter and storage-pressure telemetry that contains no user content |
 

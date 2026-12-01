@@ -43,6 +43,7 @@
       "reason": "Routing, PWA boundary, dependency, schema, security, or release-system path",
       "patterns": [
         "^router\\.js$",
+        "^metrics\\.js$",
         "^sw\\.js$",
         "^manifest\\.webmanifest$",
         "^data/graph\\.json$",

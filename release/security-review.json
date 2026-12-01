@@ -13,7 +13,8 @@
   },
   "acceptedRisks": [
     "GitHub Pages cannot send a report-only Content-Security-Policy header; meta enforcement is deferred until the documented compatibility test passes.",
-    "Basemap tile requests reveal viewed map tiles to OpenFreeMap; precise browser geolocation is never added to a URL or telemetry event by this application."
+    "Basemap tile requests reveal viewed map tiles to OpenFreeMap; precise browser geolocation is never added to a URL or telemetry event by this application.",
+    "Each GoatCounter request necessarily reveals the IP address and user-agent to GoatCounter in transit (GoatCounter documents that it never stores them). Events carry only a fixed name from release/health-privacy.json; the weekly-active/retention events add no identifier, are sent without a session, and keep only two ISO-week strings in localStorage (docs/data/METRICS.md)."
   ],
   "tier3Rule": "Every Tier 3 update must update this review when trust boundaries, data flows, dependencies, permissions, analytics, routing or service-worker behaviour change."
 }

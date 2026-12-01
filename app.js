@@ -20,6 +20,8 @@ const getVar = n => getComputedStyle(document.documentElement).getPropertyValue(
 const emptyFC = () => ({type:'FeatureCollection',features:[]});
 const D2R = Math.PI/180;
 const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+const STORE_NS = location.pathname.indexOf('/cycling-buddy-sg-preview/') === -1 ? '' : 'preview:';
+const storeKey = k => STORE_NS + k;
 
 // ---------- state ----------
 let META=null, CPN_META=null, RAIL_META=null, PCN_FEATURES=[], mapLoaded=false, fitted=false;
@@ -888,6 +890,7 @@ function startRec(){
   $('recBtn').classList.add('active'); $('recBtn').setAttribute('aria-label','Stop recording');
   show('viewRec'); setDock(false);
   recTimer=setInterval(()=>{ track.length ? updateRecUI() : ($('recTime').textContent=fmtTime((performance.now()-recStart)/1000)); }, 1000);
+  markActive();
 }
 function stopRec(){
   recording=false; clearInterval(recTimer); try{ localStorage.removeItem('rec'); }catch(e){}
@@ -896,7 +899,7 @@ function stopRec(){
   $('sumDist').textContent=(recDist/1000).toFixed(2);
   $('sumTime').textContent=fmtTime(el);
   $('sumAvg').textContent = el>3 ? ((recDist/el)*3.6).toFixed(1) : '0.0';
-  if(track.length>1){ show('viewSum'); ping('ride-saved'); } else { show('viewNearest'); toast('Ride too short to save'); }
+  if(track.length>1){ show('viewSum'); ping('ride-saved'); markActive(); } else { show('viewNearest'); toast('Ride too short to save'); }
   if(renderPendingUpdate) renderPendingUpdate();
 }
 function buildGPX(){
@@ -1379,7 +1382,7 @@ function computeRoute(){
       toast(tooFar ? 'No cycling path near there — tap closer to a route' : 'No route found between those points');
       hideOptions(); refreshRouteSource(); updateRtControls(); return;
     }
-    routeOptions=list; renderRoutes(list); selectRoute('best', true); setDock(false); ping('route-planned');
+    routeOptions=list; renderRoutes(list); selectRoute('best', true); setDock(false); ping('route-planned'); markActive();
     if(routeEndRef) addRecent(routeEndRef);
     if(routeResult && routeResult.hasCarWay) toast('Heads up: this route uses roads — wear a helmet (required on Singapore roads).');
   });
@@ -1696,7 +1699,15 @@ let toastT=null; const toastEl=$('toast');
 function toast(msg){ toastEl.textContent=msg; toastEl.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>toastEl.classList.remove('show'),3200); }
 
 // ---------- analytics (GoatCounter events; no-ops offline or if blocked) ----------
-function ping(name){ try{ if(window.goatcounter && goatcounter.count) goatcounter.count({path:name, title:name, event:true}); }catch(e){} }
+// Name only (no referrer); preview events get a "preview/" prefix (metrics.js) so they never mix
+// with production counts. The allowed names are listed in release/health-privacy.json.
+function ping(name){ try{ if(window.goatcounter && goatcounter.count){ const p=CbsgMetrics.eventPath(name, CbsgMetrics.channelOf(location.pathname)); goatcounter.count({path:p, title:p, event:true, referrer:''}); } }catch(e){} }
+// Weekly-active / 4-week-retention counting — event names only, no ID (metrics.js, docs/data/METRICS.md).
+// The device keeps only {last, first} ISO weeks, keyed per channel by storeKey().
+function markActive(){ try{ CbsgMetrics.noteActive({
+  load:()=>localStorage.getItem(storeKey('cbsg.active')), save:v=>localStorage.setItem(storeKey('cbsg.active'), v),
+  gc:window.goatcounter, now:Date.now(), pathname:location.pathname, online:navigator.onLine
+}); }catch(e){} }
 // Shareable branded card: the route/ride shape + stats on a self-contained PNG (no basemap tiles,
 // so no attribution concern in the shared image). GPX stays for power users; this is for social.
 function drawRideCard(coords, meta){

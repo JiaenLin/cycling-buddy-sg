@@ -17,7 +17,7 @@ const totals = {
   offlineShell: shellFiles.reduce((total, file) => total + bytes(file), 0),
   routingGraph: bytes('data/graph.json'),
   vendoredRuntime: ['vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/goatcounter-count.js'].reduce((total, file) => total + bytes(file), 0),
-  firstPartyJavaScript: ['app.js', 'router.js', 'sw.js'].reduce((total, file) => total + bytes(file), 0)
+  firstPartyJavaScript: ['app.js', 'router.js', 'metrics.js', 'sw.js'].reduce((total, file) => total + bytes(file), 0)
 };
 const limits = {
   allApprovedRuntime: budget.assetBytes.allApprovedRuntimeMax,
