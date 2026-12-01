@@ -12,10 +12,13 @@ const getVar = n => getComputedStyle(document.documentElement).getPropertyValue(
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 function toast(t){ const el=$('fbToast'); el.textContent=t; el.classList.add('on'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('on'),2600); }
 function status(t, err){ const el=$('fbStatus'); el.textContent=t; el.hidden=false; el.classList.toggle('err',!!err); }
-function deviceToken(){ let d=localStorage.getItem('cbsg.device'); if(!d){ d=uuid(); localStorage.setItem('cbsg.device',d); } return d; }
+// Per-channel storage keys, identical to app.js: production unchanged, preview prefixed 'preview:'.
+const STORE_NS = location.pathname.indexOf('/cycling-buddy-sg-preview/') === -1 ? '' : 'preview:';
+const storeKey = k => STORE_NS + k;
+function deviceToken(){ let d=localStorage.getItem(storeKey('cbsg.device')); if(!d){ d=uuid(); localStorage.setItem(storeKey('cbsg.device'),d); } return d; }
 
 // ---------- theme (mirror the main app) ----------
-const theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+const theme = localStorage.getItem(storeKey('theme')) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 document.documentElement.setAttribute('data-theme', theme);
 const STYLE = theme==='dark' ? 'https://tiles.openfreemap.org/styles/dark' : 'https://tiles.openfreemap.org/styles/positron';
 
@@ -88,7 +91,7 @@ $('tabGive').addEventListener('click', ()=>showTab(false));
 $('tabFeed').addEventListener('click', ()=>showTab(true));
 
 // prefill remembered handle
-const savedHandle = localStorage.getItem('cbsg.handle'); if(savedHandle) $('fbName').value=savedHandle;
+const savedHandle = localStorage.getItem(storeKey('cbsg.handle')); if(savedHandle) $('fbName').value=savedHandle;
 
 // ---------- submit + offline queue ----------
 $('fbForm').addEventListener('submit', e=>{
@@ -99,10 +102,10 @@ $('fbForm').addEventListener('submit', e=>{
   if(mode==='path'){ if(pts.length<2){ toast('Draw at least two points, or switch to Just comment'); return; } geometry={type:'LineString',coordinates:pts}; }
   else if(mode==='pin'){ if(!pin){ toast('Drop a pin, or switch to Just comment'); return; } geometry={type:'Point',coordinates:pin}; }
   const contributor=$('fbName').value.trim()||null;
-  if(contributor) localStorage.setItem('cbsg.handle', contributor); else localStorage.removeItem('cbsg.handle');
+  if(contributor) localStorage.setItem(storeKey('cbsg.handle'), contributor); else localStorage.removeItem(storeKey('cbsg.handle'));
   submit({ id:uuid(), kind:mode, geometry, note, rating:rating||null, contributor, appVersion:APP_VERSION, ts:Date.now() });
 });
-function enqueue(p){ const q=JSON.parse(localStorage.getItem('cbsg.fbqueue')||'[]'); q.push(p); localStorage.setItem('cbsg.fbqueue', JSON.stringify(q.slice(-50))); }
+function enqueue(p){ const q=JSON.parse(localStorage.getItem(storeKey('cbsg.fbqueue'))||'[]'); q.push(p); localStorage.setItem(storeKey('cbsg.fbqueue'), JSON.stringify(q.slice(-50))); }
 async function submit(p){
   $('fbSubmit').disabled=true;
   if(!FEEDBACK_API){ enqueue(p); showCard(p); status('Saved on your device — it will send once the feedback service is live.'); afterSubmit(); return; }
@@ -115,10 +118,10 @@ async function submit(p){
 function afterSubmit(){ $('fbSubmit').disabled=false; $('fbNote').value=''; rating=0; paintStars(); pts=[]; pin=null; renderDraw(); }
 async function flushQueue(){
   if(!FEEDBACK_API || !navigator.onLine) return;
-  let q=JSON.parse(localStorage.getItem('cbsg.fbqueue')||'[]'); if(!q.length) return;
+  let q=JSON.parse(localStorage.getItem(storeKey('cbsg.fbqueue'))||'[]'); if(!q.length) return;
   const keep=[];
   for(const p of q){ try{ const r=await fetch(FEEDBACK_API+'/api/feedback',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)}); if(!r.ok) keep.push(p); }catch(_){ keep.push(p); } }
-  localStorage.setItem('cbsg.fbqueue', JSON.stringify(keep));
+  localStorage.setItem(storeKey('cbsg.fbqueue'), JSON.stringify(keep));
 }
 window.addEventListener('online', flushQueue); flushQueue();
 
@@ -164,7 +167,7 @@ async function loadFeed(){
   try{
     const r=await fetch(FEEDBACK_API+'/api/feedback'); const data=await r.json(); const items=data.items||[];
     if(!items.length){ list.innerHTML='<div class="fb-empty">No approved feedback yet — be the first to contribute!</div>'; return; }
-    const voted=new Set(JSON.parse(localStorage.getItem('cbsg.voted')||'[]'));
+    const voted=new Set(JSON.parse(localStorage.getItem(storeKey('cbsg.voted'))||'[]'));
     list.textContent='';
     for(const it of items){
       const card=document.createElement('div'); card.className='fb-fcard';
@@ -186,6 +189,6 @@ async function loadFeed(){
 async function castVote(id, btn, voted){
   btn.disabled=true;
   try{ await fetch(FEEDBACK_API+'/api/feedback/'+id+'/vote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device:deviceToken()})}); }catch(_){}
-  voted.add(id); localStorage.setItem('cbsg.voted', JSON.stringify([...voted]));
+  voted.add(id); localStorage.setItem(storeKey('cbsg.voted'), JSON.stringify([...voted]));
   btn.classList.add('voted'); btn.textContent='👍 Thanks';
 }
