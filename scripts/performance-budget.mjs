@@ -12,8 +12,13 @@ const supplemental = readJson('release/deployment-assets.json').supplementalRunt
 const shell = readShellContract();
 const shellFiles = [...new Set(['sw.js', ...shell.assets.filter(file => file !== './').map(file => file.replace(/^\.\//, ''))])];
 const allFiles = [...new Set([...shellFiles, ...supplemental])];
+// Installed core = everything the service worker may keep for offline use: the eager shell, the data
+// it warms or caches on first use (CPN, rideable, MTB, the routing graph, postcodes) and the pages
+// cached after one view. Crawler-only files never reach the device's cache.
+const crawlerOnly = new Set(['robots.txt', 'sitemap.xml', 'llms.txt', 'icons/og.png']);
 const totals = {
   allApprovedRuntime: allFiles.reduce((total, file) => total + bytes(file), 0),
+  installedCore: allFiles.filter(file => !crawlerOnly.has(file)).reduce((total, file) => total + bytes(file), 0),
   offlineShell: shellFiles.reduce((total, file) => total + bytes(file), 0),
   routingGraph: bytes('data/graph.json'),
   vendoredRuntime: ['vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/goatcounter-count.js'].reduce((total, file) => total + bytes(file), 0),
@@ -21,6 +26,7 @@ const totals = {
 };
 const limits = {
   allApprovedRuntime: budget.assetBytes.allApprovedRuntimeMax,
+  installedCore: budget.storage.installedCoreMax,
   offlineShell: budget.assetBytes.offlineShellMax,
   routingGraph: budget.assetBytes.routingGraphMax,
   vendoredRuntime: budget.assetBytes.vendoredRuntimeMax,

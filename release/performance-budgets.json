@@ -11,7 +11,7 @@
   },
   "assetBytes": {
     "allApprovedRuntimeMax": 11450000,
-    "offlineShellMax": 3204400,
+    "offlineShellMax": 1990000,
     "routingGraphMax": 8000000,
     "vendoredRuntimeMax": 900000,
     "firstPartyJavaScriptMax": 150000
