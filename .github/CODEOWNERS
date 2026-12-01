@@ -25,6 +25,9 @@
 /worker/ @JiaenLin
 /metrics.js @JiaenLin
 /docs/data/METRICS.md @JiaenLin
+/handoff.js @JiaenLin
+/handoff.json @JiaenLin
+/docs/operations/DOMAIN_MOVE.md @JiaenLin
 
 /index.html @JiaenLin
 /style.css @JiaenLin

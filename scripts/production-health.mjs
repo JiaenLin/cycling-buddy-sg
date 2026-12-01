@@ -15,8 +15,17 @@ const after = flag => {
   return index >= 0 ? args[index + 1] : null;
 };
 const production = JSON.parse(fs.readFileSync(path.join(root, 'release', 'channels.json'), 'utf8')).channels.production;
-const baseUrl = new URL(after('--url') || process.env.HEALTH_URL || production.url);
-if (!baseUrl.pathname.endsWith('/')) baseUrl.pathname += '/';
+// Production has two surfaces while the old address lives on: https://cyclingbuddysg.com/ and the legacy
+// https://jiaenlin.github.io/cycling-buddy-sg/ (same commit; docs/operations/DOMAIN_MOVE.md). Both are
+// checked by default; --url / HEALTH_URL checks one deployment only.
+const explicitUrl = after('--url') || process.env.HEALTH_URL;
+const surfaces = (explicitUrl ? [{ name: 'production', url: explicitUrl }]
+  : [{ name: 'production', url: production.url }, ...(production.legacy ? [{ name: 'legacy', url: production.legacy.url }] : [])])
+  .map(surface => {
+    const baseUrl = new URL(surface.url);
+    if (!baseUrl.pathname.endsWith('/')) baseUrl.pathname += '/';
+    return { ...surface, baseUrl };
+  });
 const output = path.resolve(after('--output') || path.join(root, '.artifacts', 'production-health.json'));
 const channel = after('--channel') || process.env.HEALTH_CHANNEL || 'stable';
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -59,9 +68,10 @@ function expectedRelease() {
 const expected = expectedRelease();
 process.stderr.write(`Expected release ${expected.id} @ ${expected.commit}: ${Object.keys(expected.assets).length} assets\n`);
 
-const report = {
+const observedAt = new Date().toISOString();
+const newReport = () => ({
   schemaVersion: 1,
-  observedAt: new Date().toISOString(),
+  observedAt,
   release: expected.id,
   channel,
   checks: {
@@ -72,13 +82,13 @@ const report = {
     clientErrors: { ok: true, count: 0, codes: [] },
     liveDependencies: { ok: false, failures: 0, statusClasses: [] }
   }
-};
+});
 
 async function fetchWithTimeout(url, timeoutMs = 20000) {
   return fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
 }
 
-async function checkAssets() {
+async function checkAssets(report, baseUrl) {
   let available = 0;
   let hashMismatches = 0;
   for (const [file, asset] of Object.entries(expected.assets)) {
@@ -106,7 +116,7 @@ async function checkAssets() {
   });
 }
 
-async function checkLiveDependencies() {
+async function checkLiveDependencies(report) {
   const endpoints = [
     'https://tiles.openfreemap.org/styles/positron',
     'https://api-open.data.gov.sg/v2/real-time/api/two-hr-forecast'
@@ -126,7 +136,7 @@ async function checkLiveDependencies() {
   Object.assign(report.checks.liveDependencies, { ok: failures === 0, failures, statusClasses: statuses });
 }
 
-async function checkBrowser() {
+async function checkBrowser(report, baseUrl, legacy) {
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     serviceWorkers: 'allow',
@@ -160,6 +170,9 @@ async function checkBrowser() {
   }));
   await page.route('https://gc.zgo.at/**', route => route.fulfill({ status: 204, body: '' }));
   await page.route('https://*.goatcounter.com/**', route => route.fulfill({ status: 204, body: '' }));
+  // The legacy address is checked as the app it still is: never let it hand the synthetic browser on
+  // to the new address (handoff.js also stays put for automated browsers).
+  if (legacy) await page.route('https://cyclingbuddysg.com/handoff.json', route => route.abort());
 
   try {
     const loadStarted = performance.now();
@@ -208,9 +221,22 @@ async function checkBrowser() {
   }
 }
 
-await Promise.all([checkAssets(), checkLiveDependencies(), checkBrowser()]);
-const evaluation = evaluateHealth(report);
-const result = { ...report, evaluation };
+const results = [];
+for (const surface of surfaces) {
+  const report = newReport();
+  await Promise.all([checkAssets(report, surface.baseUrl), checkLiveDependencies(report),
+    checkBrowser(report, surface.baseUrl, surface.name === 'legacy')]);
+  results.push({ name: surface.name, url: surface.baseUrl.href, report, evaluation: evaluateHealth(report) });
+}
+// The top level stays one report (the first surface) so health-evaluator.mjs reads it as before; the
+// evaluation covers every surface, so the legacy address failing fails the run.
+const rank = { pass: 0, warning: 1, critical: 2 };
+const union = key => [...new Set(results.flatMap(result => result.evaluation[key] || []))];
+const worst = results.reduce((a, b) => (rank[b.evaluation.status] > rank[a.evaluation.status] ? b : a)).evaluation;
+const evaluation = { ...worst, releaseFreeze: results.some(result => result.evaluation.releaseFreeze),
+  reasons: union('reasons'), critical: union('critical'), warnings: union('warnings') };
+const result = { ...results[0].report, evaluation,
+  surfaces: results.map(({ name, url, report, evaluation: own }) => ({ name, url, checks: report.checks, evaluation: own })) };
 fs.mkdirSync(path.dirname(output), { recursive: true });
 fs.writeFileSync(output, `${JSON.stringify(result, null, 2)}\n`);
 process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

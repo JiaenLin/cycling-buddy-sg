@@ -8,7 +8,9 @@
     },
     "previewCanary": {
       "repository": "JiaenLin/cycling-buddy-sg-preview",
-      "url": "https://jiaenlin.github.io/cycling-buddy-sg-preview/",
+      "branch": "main",
+      "url": "https://preview.cyclingbuddysg.com/",
+      "publishing": "GitHub Actions (.github/workflows/pages.yml) with the custom domain preview.cyclingbuddysg.com; the old address https://jiaenlin.github.io/cycling-buddy-sg-preview/ then redirects there",
       "audience": "opt-in testers and maintainers",
       "mutable": false,
       "minimumTier3SoakHours": 0,
@@ -16,17 +18,30 @@
       "releaseEligible": false
     },
     "production": {
-      "repository": "JiaenLin/cycling-buddy-sg",
-      "branch": "production",
-      "url": "https://jiaenlin.github.io/cycling-buddy-sg/",
+      "repository": "JiaenLin/cyclingbuddysg-web",
+      "branch": "main",
+      "url": "https://cyclingbuddysg.com/",
+      "publishing": "GitHub Actions (.github/workflows/pages.yml) with the custom domain cyclingbuddysg.com",
       "audience": "all users",
       "mutable": false,
-      "releaseEligible": true
+      "releaseEligible": true,
+      "legacy": {
+        "repository": "JiaenLin/cycling-buddy-sg",
+        "branch": "production",
+        "url": "https://jiaenlin.github.io/cycling-buddy-sg/",
+        "publishing": "branch publishing from production; never a custom domain on this repository or on JiaenLin/jiaenlin.github.io (either would redirect the old path and strand riders' storage)",
+        "role": "a production surface: serves the same commit as production, stays indexable, and is the domain-move sender (handoff.js) once https://cyclingbuddysg.com/handoff.json accepts"
+      }
     }
+  },
+  "channelSignal": {
+    "previewHost": "preview.cyclingbuddysg.com",
+    "previewPath": "/cycling-buddy-sg-preview/",
+    "rule": "Preview is the preview host or the old preview sub-path (sw.js CHANNEL, index.html, metrics.js channelOf). Storage keys follow the path only (STORE_NS): the new hosts are separate origins, so their keys are unprefixed."
   },
   "sharedOrigin": {
     "origin": "https://jiaenlin.github.io",
-    "sharedBy": ["production", "previewCanary", "every other GitHub Pages site of the account"],
+    "sharedBy": ["production (legacy address)", "previewCanary (old sub-path, until it redirects)", "every other GitHub Pages site of the account"],
     "channelSignal": "/cycling-buddy-sg-preview/",
     "serviceWorkerScope": "separate per sub-path",
     "cacheStorage": "origin-wide; cache names namespaced per channel by sw.js CHANNEL",
@@ -41,7 +56,7 @@
     "tier3Requirements": [
       "all blocking CI checks pass on the candidate SHA",
       "the candidate is deployed to preview and manually verified before promotion",
-      "the same commit is fast-forwarded to production without rebuild"
+      "the same commit is fast-forwarded to production (cyclingbuddysg-web main) and, once https://cyclingbuddysg.com/ serves it, to the legacy production branch, without rebuild"
     ]
   }
 }

@@ -44,6 +44,7 @@
       "patterns": [
         "^router\\.js$",
         "^metrics\\.js$",
+        "^handoff\\.js(on)?$",
         "^sw\\.js$",
         "^manifest\\.webmanifest$",
         "^data/graph\\.json$",

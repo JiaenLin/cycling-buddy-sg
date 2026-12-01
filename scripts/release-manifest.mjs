@@ -46,11 +46,15 @@ export function generateManifest(options = {}) {
   const deploymentContract = JSON.parse(fs.readFileSync(path.join(ROOT, 'release', 'deployment-assets.json'), 'utf8'));
   const tier = Number(options.tier ?? required('--tier'));
   const justification = options.justification ?? required('--justification');
-  const deploymentUrl = options.deploymentUrl ?? required('--deployment-url', 'https://jiaenlin.github.io/cycling-buddy-sg/');
+  // Production is https://cyclingbuddysg.com/; the old address stays a production surface serving the same
+  // commit (release/channels.json production.legacy), so the manifest records both and both are verified.
+  const deploymentUrl = options.deploymentUrl ?? required('--deployment-url', 'https://cyclingbuddysg.com/');
+  const legacyDeploymentUrl = options.legacyDeploymentUrl ?? valueAfter('--legacy-url') ?? 'https://jiaenlin.github.io/cycling-buddy-sg/';
   const rollbackCommit = options.rollbackCommit ?? required('--rollback');
   const candidateCommit = options.candidateCommit ?? valueAfter('--commit') ?? git(['rev-parse', 'HEAD']);
   if (!Number.isInteger(tier) || tier < 0 || tier > 3) throw new Error('--tier must be 0, 1, 2, or 3');
   if (!/^https:\/\//.test(deploymentUrl)) throw new Error('--deployment-url must use HTTPS');
+  if (legacyDeploymentUrl && !/^https:\/\//.test(legacyDeploymentUrl)) throw new Error('--legacy-url must use HTTPS');
   git(['cat-file', '-e', `${candidateCommit}^{commit}`]);
   git(['cat-file', '-e', `${rollbackCommit}^{commit}`]);
 
@@ -83,6 +87,8 @@ export function generateManifest(options = {}) {
       riskTier: tier,
       riskJustification: justification,
       deploymentUrl: deploymentUrl.endsWith('/') ? deploymentUrl : `${deploymentUrl}/`,
+      legacyDeploymentUrl: !legacyDeploymentUrl ? null
+        : legacyDeploymentUrl.endsWith('/') ? legacyDeploymentUrl : `${legacyDeploymentUrl}/`,
       rollbackCommit: git(['rev-parse', rollbackCommit]),
       previewUrl: options.previewUrl ?? valueAfter('--preview-url') ?? null,
       approval: options.approval ?? valueAfter('--approval') ?? null

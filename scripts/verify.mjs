@@ -417,11 +417,21 @@ function checkHtmlAndManifest() {
     localAssets.add(value.split(/[?#]/)[0].replace(/^\.\//, ''));
   }
   const manifest = readJson('manifest.webmanifest');
-  assert(manifest.name && manifest.short_name && manifest.start_url === './' && manifest.scope === './',
-    'manifest.webmanifest: name/start/scope contract changed');
+  assert(manifest.name && manifest.short_name, 'manifest.webmanifest: name contract changed');
   assert(manifest.display === 'standalone' && manifest.icons?.length === 4,
     'manifest.webmanifest: standalone/four-icon contract changed');
-  assert(manifest.id === '/cycling-buddy-sg/', 'manifest.webmanifest: explicit production app id required');
+  // Frozen app identity: id, start_url and scope never change, on any host. Changing them makes every
+  // installed copy a different app (a second icon, lost permissions); the domain move keeps them as-is.
+  const frozen = {
+    'manifest.webmanifest': { id: '/cycling-buddy-sg/', start_url: './', scope: './' },
+    'manifest.preview.webmanifest': { id: '/cycling-buddy-sg-preview/', start_url: './', scope: './' }
+  };
+  for (const [file, pinned] of Object.entries(frozen)) {
+    const value = readJson(file);
+    for (const [key, expected] of Object.entries(pinned)) {
+      assert(value[key] === expected, `${file}: ${key} is frozen at ${JSON.stringify(expected)} (found ${JSON.stringify(value[key])})`);
+    }
+  }
   // Preview and production share an origin; preview must install as a distinct app so it never
   // collides with the production install, and index.html must swap to it only on the preview path.
   const previewManifest = readJson('manifest.preview.webmanifest');
@@ -445,7 +455,21 @@ function checkHtmlAndManifest() {
     assert(html.includes(attribution), `index.html: missing ${attribution} attribution`);
   }
   assert(html.includes('Your location stays on your device'), 'index.html: local-only location statement missing');
-  return `${ids.length} unique DOM ids, ${referencedIds.size} app references, ${localAssets.size} local assets`;
+  // Search ranking survives the domain move only if both addresses stay ordinary indexable pages: a real
+  // title and description in the HTML, no noindex, no meta refresh, and one canonical naming the new domain.
+  for (const file of ['index.html', 'what-we-collect.html']) {
+    const page = read(file);
+    assert(!/<meta[^>]+name=["']robots["'][^>]*noindex/i.test(page) && !/<meta[^>]+http-equiv=["']refresh["']/i.test(page),
+      `${file}: must stay indexable (no noindex, no meta refresh)`);
+    const canonicals = [...page.matchAll(/<link rel="canonical" href="([^"]+)">/g)].map(match => match[1]);
+    assert(canonicals.length === 1 && canonicals[0].startsWith('https://cyclingbuddysg.com/'),
+      `${file}: exactly one canonical link on https://cyclingbuddysg.com/ required`);
+  }
+  assert(/<title>[^<]{20,}<\/title>/.test(html) && /<meta name="description" content="[^"]{80,}">/.test(html),
+    'index.html: crawlable title and description required');
+  assert(/<script async src="handoff\.js"><\/script>/.test(html) && html.indexOf('src="handoff.js"') > html.indexOf('src="app.js"'),
+    'index.html: handoff.js must load async after app.js (the app never waits for or depends on it)');
+  return `${ids.length} unique DOM ids, ${referencedIds.size} app references, ${localAssets.size} local assets; frozen manifest ids; indexable`;
 }
 
 function checkServiceWorker() {
@@ -500,6 +524,13 @@ function checkServiceWorker() {
   'sw.js: shell/tile caches must be namespaced per channel (preview vs production)');
   assert(/keys\.filter\(k => OWN_CACHE\.test\(k\)/.test(source),
     'sw.js: activate must reap only this channel\'s own caches, never origin-wide');
+  // The domain-move kill switch must always be the live network answer (an offline cached accept would
+  // send riders on), and the sender stays out of the eager shell (it only works online).
+  const fetchBody = source.slice(source.indexOf("addEventListener('fetch'"));
+  assert(/if\(url\.pathname\.endsWith\('\/handoff\.json'\)\) return;/.test(fetchBody)
+    && fetchBody.search(/handoff\.json/) < fetchBody.search(/respondWith/),
+  'sw.js: handoff.json must bypass the service worker before any respondWith');
+  assert(!assets.includes('handoff.js') && !assets.includes('handoff.json'), 'sw.js: handoff.js/handoff.json must not be precached');
   return `${version}; ${assets.length} existing shell assets; per-channel isolation; opt-in update contract`;
 }
 
@@ -543,10 +574,12 @@ function checkReleaseTooling() {
   const preview = readJson('release/preview.json');
   assert(/^JiaenLin\/[A-Za-z0-9._-]+$/.test(preview.repository || ''), 'preview.json: repository is invalid');
   assert(preview.branch === 'main' && /^https:\/\//.test(preview.url || ''), 'preview.json: main/HTTPS target required');
-  assert(preview.productionRepository === 'JiaenLin/cycling-buddy-sg',
-    'preview.json: production repository must be explicit');
-  assert(preview.productionBranch === 'production' && /^https:\/\//.test(preview.productionUrl || ''),
-    'preview.json: protected production branch/HTTPS target required');
+  assert(preview.productionRepository === 'JiaenLin/cyclingbuddysg-web' && preview.productionBranch === 'main'
+    && preview.productionUrl === 'https://cyclingbuddysg.com/',
+  'preview.json: production is cyclingbuddysg-web main at https://cyclingbuddysg.com/');
+  assert(preview.legacyProductionRepository === 'JiaenLin/cycling-buddy-sg' && preview.legacyProductionBranch === 'production'
+    && preview.legacyProductionUrl === 'https://jiaenlin.github.io/cycling-buddy-sg/',
+  'preview.json: the legacy production surface (old repository production branch) must stay explicit');
   assert(preview.promotion === 'same-commit-fast-forward-to-production',
     'preview.json: immutable protected-branch promotion rule required');
   const attributes = read('.gitattributes');
@@ -554,6 +587,30 @@ function checkReleaseTooling() {
     assert(attributes.includes(pattern), `.gitattributes: missing canonical rule ${pattern}`);
   }
   return 'risk tiers, two exact dev dependencies, immutable preview target, and 17 release commands';
+}
+
+function checkDomainMove() {
+  // Custom domains are set in each repository's Pages settings (GitHub Actions source). A CNAME file in
+  // this shared tree would give the OLD repository a domain too, and GitHub would then redirect the old
+  // address, stranding every rider's storage there. Never allow one, anywhere in the tree.
+  const cname = walk(ROOT, file => path.basename(file).toUpperCase() === 'CNAME');
+  assert(cname.length === 0, `CNAME file must never exist: ${cname.map(rel).join(', ')}`);
+  const handoff = readJson('handoff.json');
+  assert(Object.keys(handoff).join() === 'accept' && typeof handoff.accept === 'boolean',
+    'handoff.json: exactly {"accept": true|false}');
+  const sender = read('handoff.js');
+  for (const literal of ["'https://cyclingbuddysg.com/'", "'jiaenlin.github.io'", "'/cycling-buddy-sg/'", 'PROBE_MS = 3000', 'CAP = 8192']) {
+    assert(sender.includes(literal), `handoff.js: expected ${literal}`);
+  }
+  const channels = readJson('release/channels.json');
+  assert(channels.channels.production.url === 'https://cyclingbuddysg.com/'
+    && channels.channels.production.legacy?.url === 'https://jiaenlin.github.io/cycling-buddy-sg/'
+    && channels.channels.previewCanary.url === 'https://preview.cyclingbuddysg.com/',
+  'release/channels.json: production, legacy and preview addresses');
+  const pages = read('.github/workflows/pages.yml');
+  assert(pages.includes("if: github.repository == 'JiaenLin/cyclingbuddysg-web' || github.repository == 'JiaenLin/cycling-buddy-sg-preview'"),
+    'pages.yml: must be guarded so it never runs on the old repository');
+  return `no CNAME; handoff.json accept=${handoff.accept}; three addresses; repository-guarded Pages workflow`;
 }
 
 function checkMaturityContracts() {
@@ -628,6 +685,7 @@ export function runVerification() {
   run('Service-worker release boundary', checkServiceWorker);
   run('Closure generator reproducibility', checkClosureReproducibility);
   run('Release tooling contract', checkReleaseTooling);
+  run('Domain move contract', checkDomainMove);
   run('Maturity contracts', checkMaturityContracts);
   run('Verifier is non-mutating', () => {
     const after = runtimeSnapshot();
