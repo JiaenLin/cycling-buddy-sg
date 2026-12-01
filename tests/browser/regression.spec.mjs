@@ -366,6 +366,31 @@ test('records location updates and generates a local GPX file', async ({ page })
   expect(gpx).toContain('<gpx version="1.1"');
   expect(gpx.match(/<trkpt /g)).toHaveLength(2);
   expect(gpx).toContain('lat="1.300100" lon="103.800100"');
+  expect(gpx).toMatch(/<name>PCN ride \d{4}-\d{2}-\d{2}<\/name>/);
+  // the planned-route export shares the builder: same document, its own name and points
+  const route = await page.evaluate(() => buildGPX([[103.8, 1.3], [103.81, 1.31], [103.82, 1.32]], 'route'));
+  expect(route).toMatch(/<name>PCN route \d{4}-\d{2}-\d{2}<\/name>/);
+  expect(route.match(/<trkpt /g)).toHaveLength(3);
+  expect(route).toContain('lat="1.320000" lon="103.820000"');
+  expect(errors).toEqual([]);
+});
+
+test('map errors are still logged, except MapLibre aborts and loads cancelled while the rider leaves the page', async ({ page }) => {
+  const errors = await openArtifact(page);
+  const logged = await page.evaluate(() => {
+    const seen = [], original = console.error;
+    console.error = error => seen.push(String((error && error.message) || error));
+    try {
+      map.fire('error', { error: new Error('AbortError') });            // MapLibre's own cancellation
+      map.fire('error', { error: new Error('real failure') });
+      dispatchEvent(new Event('pagehide'));                                  // leaving: the browser cancels loads
+      map.fire('error', { error: new TypeError('Load failed') });
+      dispatchEvent(new Event('pageshow'));                                  // back (e.g. from the bfcache)
+      map.fire('error', { error: new Error('after return') });
+    } finally { console.error = original; }
+    return seen;
+  });
+  expect(logged).toEqual(['real failure', 'after return']);
   expect(errors).toEqual([]);
 });
 
@@ -734,8 +759,14 @@ test('adds the OSM rideable gap-fill layer, matching and toggling with the cycli
 });
 
 test('adds the mountain-bike layer: NParks-designated trails only, off by default, its own legend toggle, tappable', async ({ page }) => {
+  const mtbRequests = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/data/mtb.lines.geojson')) mtbRequests.push(request.url()); });
   const errors = await openArtifact(page);
   await expect.poll(() => page.evaluate(() => ['mtb-casing', 'mtb-route', 'mtb-trail'].every(id => Boolean(map.getLayer(id))))).toBe(true);
+  // cbsg-v56: the MTB lines are lazy. Off by default, so a start-up never downloads them.
+  await expect.poll(() => page.evaluate(() => mapLoaded)).toBe(true);
+  await page.waitForTimeout(300);
+  expect(mtbRequests).toHaveLength(0);
   // the shipped layer is Chestnut Nature Park + Ketam Mountain Bike Park only; nothing at Gangsa or Dairy Farm
   const data = await page.evaluate(async () => (await (await fetch('data/mtb.lines.geojson')).json()).features
     .map(f => ({ kind: f.properties.kind, name: f.properties.name, park: f.properties.park, grade: f.properties.grade })));
@@ -767,11 +798,20 @@ test('adds the mountain-bike layer: NParks-designated trails only, off by defaul
   await expect(rowLink).toHaveAttribute('target', '_blank');
   await expect(rowLink).toHaveAttribute('rel', 'noopener');
   expect((await rowLink.boundingBox()).height).toBeGreaterThanOrEqual(24);
+  const fetchedByTest = mtbRequests.length;                                     // the data checks above fetched it themselves
   await mtbToggle.click();
   await expect(mtbToggle).toHaveAttribute('aria-pressed', 'true');
   for (const id of ['mtb-casing', 'mtb-route', 'mtb-trail']) await expect.poll(() => page.evaluate(i => map.getLayoutProperty(i, 'visibility'), id)).toBe('visible');
+  // turning it on loads the lines once (and the map draws them); turning it off and on again does not reload
+  await expect.poll(() => mtbRequests.length).toBe(fetchedByTest + 1);
+  await expect.poll(() => page.evaluate(() => map.isSourceLoaded('mtb') && map.querySourceFeatures('mtb').length > 0)).toBe(true);
   await mtbToggle.click();
   await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-trail', 'visibility'))).toBe('none');
+  await mtbToggle.click();
+  await expect(mtbToggle).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(300);
+  expect(mtbRequests).toHaveLength(fetchedByTest + 1);
+  await mtbToggle.click();
   // its legend row sits in rank order (after cycling paths, before parks) and the About sheet gets the length
   expect(await page.evaluate(() => [...document.querySelectorAll('#lgBody .lrow[data-rank]')].map(r => r.className.replace('lrow lrow-', '').replace(' off', ''))))
     .toEqual(['rail', 'cpn', 'mtb', 'parks', 'racks', 'closures']);

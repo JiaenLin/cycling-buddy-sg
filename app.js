@@ -27,6 +27,7 @@ let PARKS_META=null, RACKS_META=null, RACK_FEATURES=[], nearRack=null, CLOSURES_
 let MTB_META=null;
 const hidden = new Set();
 const VIS = {cpn:true, rail:true, parks:true, racks:true, closures:true, mtb:false};   // layer visibility (MTB starts off)
+let mtbAsked = false;   // MTB lines load only once the layer is first turned on
 let user=null, nearest=null, locActive=false, pendingStartLoc=false;
 // routing
 let routeMode=false, graphReady=false, graphLoading=null;
@@ -86,6 +87,9 @@ geo.on('trackuserlocationend', () => setLocActive(false));
 
 map.on('style.load', addLayers);          // fires on first load and after every setStyle
 map.on('load', () => { mapLoaded=true; tryFit(); resumeRec(); });
+// Log map errors as MapLibre does, minus its own aborts and loads cancelled as the rider leaves the page.
+let leaving=false; addEventListener('pagehide',()=>leaving=true); addEventListener('pageshow',()=>leaving=false);
+map.on('error',e=>{ const x=e.error; if(!leaving && !/AbortError/.test(x?x.name+x.message:'')) console.error(x); });
 
 // Tap popups for map features share one look: the pcn-popup card at the tap point.
 const pcnPopup=(e,html,w)=>new maplibregl.Popup({className:'pcn-popup', closeButton:true, maxWidth:(w||240)+'px'}).setLngLat(e.lngLat).setHTML(html).addTo(map);
@@ -218,7 +222,7 @@ function addLayers(){
   const wMtb  = ['interpolate',['linear'],['zoom'], 11,1.2, 14,2.4, 17,4.2];
   const wMtbC = ['interpolate',['linear'],['zoom'], 11,2.6, 14,4.2, 17,6.6];
   const mtbVis = VIS.mtb ? 'visible' : 'none';
-  if(!map.getSource('mtb')) map.addSource('mtb',{type:'geojson',data:'data/mtb.lines.geojson'});
+  if(!map.getSource('mtb')) map.addSource('mtb',{type:'geojson',data:mtbAsked?'data/mtb.lines.geojson':emptyFC()});
   line('mtb-casing','mtb',{'line-color':casing,'line-width':wMtbC,'line-opacity':0.7},mtbVis);
   line('mtb-trail','mtb',{'line-color':mtbColor,'line-width':wMtb,'line-dasharray':[1.6,1.2],'line-opacity':0.95},mtbVis,['==',['get','kind'],'trail'],'butt');
   line('mtb-route','mtb',{'line-color':mtbColor,'line-width':wMtb,'line-opacity':0.95},mtbVis,['==',['get','kind'],'route']);
@@ -419,7 +423,7 @@ function tryFit(){
   // A locate tapped before this first fit owns the camera: MapLibre reads any non-geolocate move
   // as a pan, dropping ACTIVE_LOCK to BACKGROUND and throwing the rider back to the island view.
   if(geo._watchState && geo._watchState !== 'OFF') return;
-  map.fitBounds(META.bounds, {padding:{top:80,bottom:180,left:40,right:40}, duration:0});
+  map.fitBounds(META.bounds, {...FRAME_PAD, duration:0});
 }
 
 // ---------- geolocation & nearest ----------
@@ -922,9 +926,9 @@ function stopRec(){
   if(track.length>1){ show('viewSum'); ping('ride-saved'); markActive(); } else { show('viewNearest'); toast('Ride too short to save'); }
   if(renderPendingUpdate) renderPendingUpdate();
 }
-function buildGPX(){
-  const pts=track.map(p=>`<trkpt lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}"></trkpt>`).join('');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cycling Buddy SG" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>PCN ride ${new Date().toISOString().slice(0,10)}</name><trkseg>${pts}</trkseg></trk></gpx>`;
+function buildGPX(coords=track, kind='ride'){   // the recorded ride, or a planned route ([lng,lat] points)
+  const pts=coords.map(p=>`<trkpt lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}"></trkpt>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cycling Buddy SG" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>PCN ${kind} ${today()}</name><trkseg>${pts}</trkseg></trk></gpx>`;
 }
 // Crash-safe recording: persist the live track so a reload / mobile tab-eviction never loses a ride.
 function persistRec(){ if(!recording) return; try{ localStorage.setItem(storeKey('rec'), JSON.stringify({v:1, track, recDist, recStartEpoch})); }catch(e){} }
@@ -976,6 +980,7 @@ const EXTRAS={
   cpn:{meta:()=>CPN_META, label:'cycling paths', name:'Cycling paths', c:'cpn',
     val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetCpnKm',m.total_km.toFixed(1)), ids:['cpn-line','cpn-casing','rideable-line','rideable-casing']},
   mtb:{meta:()=>MTB_META, label:'mountain bike trails', name:'NParks MTB trails', c:'mtb', note:MTB_LINK('lrow-note','Designated · check closures'),
+    after:()=>{ if(VIS.mtb && !mtbAsked){ mtbAsked=true; map.getSource('mtb').setData('data/mtb.lines.geojson'); } },
     val:m=>m.total_km.toFixed(1)+' km', sheet:m=>setText('sheetMtbKm',m.total_km.toFixed(1)), ids:['mtb-casing','mtb-trail','mtb-route']},
   parks:{meta:()=>PARKS_META, label:'parks and nature reserves', frame:'parks', name:'Parks &amp; reserves', c:'park',
     val:m=>m.total_km2.toFixed(1)+' km²', sheet:m=>{ setText('sheetParks',m.count); setText('sheetParkKm2',m.total_km2.toFixed(1)); }, ids:['parks-fill','parks-line']},
@@ -1020,7 +1025,7 @@ function zoomLoop(i){
   if(!PCN_FEATURES.length) return;
   const b=new maplibregl.LngLatBounds();
   for(const f of PCN_FEATURES){ if(f.properties.loop!==i) continue; for(const c of f.geometry.coordinates) b.extend(c); }
-  if(!b.isEmpty()) map.fitBounds(b, {padding:{top:80,bottom:180,left:40,right:40}, maxZoom:15});
+  if(!b.isEmpty()) map.fitBounds(b, {...FRAME_PAD, maxZoom:15});
 }
 function fillStats(){
   // dock dropped the PCN stat row (calmer default); the figure now lives only in the About sheet
@@ -1098,13 +1103,13 @@ $('locBtn').addEventListener('click', ()=>{
 $('recBtn').addEventListener('click', ()=> recording?stopRec():startRec());
 $('stopBtn').addEventListener('click', stopRec);
 $('doneBtn').addEventListener('click', ()=>show('viewNearest'));
+// Save a Blob as a download (ride and route GPX, and the share image where sharing files isn't offered).
+function saveBlob(blob, name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+const gpxBlob=gpx=>new Blob([gpx],{type:'application/gpx+xml'}), today=()=>new Date().toISOString().slice(0,10);
 $('gpxBtn').addEventListener('click', ()=>{
   try{
-    const blob=new Blob([buildGPX()],{type:'application/gpx+xml'});
-    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download='pcn-ride-'+new Date().toISOString().slice(0,10)+'.gpx';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    saveBlob(gpxBlob(buildGPX()), 'pcn-ride-'+today()+'.gpx');
     toast('GPX downloaded');
     ping('gpx-export');
   }catch(err){ toast('Couldn’t export on this device'); }
@@ -1643,11 +1648,7 @@ $('rtClrBtn').addEventListener('click', ()=>{ stopNav(); clearRoutePoints(); set
 $('rtGpxBtn').addEventListener('click', ()=>{
   if(!routeResult) return;
   try{
-    const pts=routeResult.coords.map(c=>`<trkpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}"></trkpt>`).join('');
-    const gpx=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cycling Buddy SG" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>PCN route ${new Date().toISOString().slice(0,10)}</name><trkseg>${pts}</trkseg></trk></gpx>`;
-    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([gpx],{type:'application/gpx+xml'}));
-    a.download='pcn-route-'+new Date().toISOString().slice(0,10)+'.gpx';
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    saveBlob(gpxBlob(buildGPX(routeResult.coords,'route')), 'pcn-route-'+today()+'.gpx');
     toast('Route GPX downloaded');
   }catch(err){ toast('Couldn’t export on this device'); }
 });
@@ -1737,7 +1738,7 @@ function shareImage(coords, meta, filename){
     if(navigator.canShare && navigator.canShare({files:[file]})){
       try{ await navigator.share({files:[file], title:'Cycling Buddy SG', text:meta.share||'Cycling Buddy SG'}); return; }catch(e){ if(e && e.name==='AbortError') return; }
     }
-    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+    saveBlob(blob, filename);
     toast('Image saved');
   }, 'image/png');
 }

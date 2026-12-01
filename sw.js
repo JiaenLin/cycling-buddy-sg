@@ -28,16 +28,16 @@ const SHELL_ASSETS = [
   'data/mrt.json',
   'data/racks.points.geojson', 'data/racks.meta.json',
   'data/crossings.json',
-  'data/closures.geojson', 'data/closures.meta.json',
+  'data/closures.geojson', 'data/closures.meta.json', 'data/mtb.meta.json',
   'data/wx.zones.geojson',
   'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-192-maskable.png', 'icons/icon-512-maskable.png',
   'icons/apple-touch-icon.png'
 ];
-// Map data the app draws at startup but the shell does not require (CPN alone is 1.3 MB). Install
-// fetches it best-effort, so one online visit leaves it offline-ready; if that fails it is cached
-// on first use like graph.json. A new VERSION fetches it again, so it never goes stale.
-const WARM = ['data/cpn.lines.geojson', 'data/rideable.lines.geojson', 'data/mtb.lines.geojson'];
+// Map data drawn at startup but not required by the shell (CPN is 1.3 MB). Install warms it best-effort,
+// so one online visit leaves it offline-ready; else it is cached on first use, like graph.json and the
+// MTB lines (loaded when that layer is turned on). A new VERSION refetches it: never stale.
+const WARM = ['data/cpn.lines.geojson', 'data/rideable.lines.geojson'];
 
 self.addEventListener('install', e => {
   // Precache and then WAIT (no auto-skipWaiting): the page shows an "update" pill and the user
@@ -106,8 +106,8 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Same-origin static assets -> cache-first, scoped to this channel's SHELL cache. Only a good response
-  // is stored: a 404/503 must never stand in for CPN or the routing graph for the rest of a version.
+  // Same-origin static assets -> cache-first, scoped to this channel's SHELL cache. Only an ok response
+  // is stored, so a 404/503 never stands in for CPN or the graph for the rest of a version.
   if(sameOrigin){
     e.respondWith(
       caches.open(SHELL).then(cache => cache.match(req).then(hit => hit || fetch(req).then(res => {

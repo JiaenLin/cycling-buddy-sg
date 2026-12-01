@@ -85,7 +85,12 @@ test.describe('forward-versioned service-worker recovery drill', () => {
   });
   test.afterEach(() => { state.version = 'cbsg-drill-old'; state.failAsset = null; state.legacyCpnShell = false; });
 
-  const CPN = '/data/cpn.lines.geojson';
+  const CPN = '/data/cpn.lines.geojson', MTB = '/data/mtb.lines.geojson';
+  const toggleMtb = async page => {
+    if (await page.locator('#legend').evaluate(el => el.classList.contains('collapsed'))) await page.locator('#lgHead').click();
+    await page.getByRole('button', { name: 'Toggle mountain bike trails' }).click();
+    await expect(page.getByRole('button', { name: 'Toggle mountain bike trails' })).toHaveAttribute('aria-pressed', 'true');
+  };
   const cacheHolding = (page, file) => page.evaluate(async f => {
     for (const name of await caches.keys()) if (await (await caches.open(name)).match(f)) return name;
     return null;
@@ -145,7 +150,8 @@ test.describe('forward-versioned service-worker recovery drill', () => {
     const errors = await openApp(page, context);
     // install warmed it into this version's shell cache, though the page loaded it before the worker took control
     await expect.poll(() => cacheHolding(page, CPN), { timeout: 30000 }).toBe('cbsg-v56-firstuse-prod-shell');
-    expect(await page.evaluate(() => caches.open('cbsg-v56-firstuse-prod-shell').then(c => c.keys()).then(k => k.length))).toBe(35);   // 32 shell + 3 warmed
+    expect(await page.evaluate(() => caches.open('cbsg-v56-firstuse-prod-shell').then(c => c.keys()).then(k => k.length))).toBe(35);   // 33 shell + 2 warmed
+    expect(await cacheHolding(page, MTB)).toBeNull();                          // MTB lines: only once the layer is turned on
 
     await context.setOffline(true);
     try {
@@ -191,6 +197,49 @@ test.describe('forward-versioned service-worker recovery drill', () => {
       await context.setOffline(false);
     }
     expect(errors).toEqual([]);                               // nothing threw
+  });
+
+  test('cbsg-v56: MTB lines load when the layer is first turned on, then work offline', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    state.version = 'cbsg-v56-mtb';
+    const errors = await openApp(page, context);
+    await appReady(page);
+    await toggleMtb(page);                                                   // first use, online, under the worker
+    await expect.poll(() => cacheHolding(page, MTB), { timeout: 30000 }).toBe('cbsg-v56-mtb-prod-shell');
+
+    await context.setOffline(true);
+    try {
+      await page.reload({ waitUntil: 'load' });
+      await appReady(page);
+      await toggleMtb(page);
+      await expect.poll(() => page.evaluate(() => map.isSourceLoaded('mtb') && map.querySourceFeatures('mtb').length > 0), { timeout: 30000 }).toBe(true);
+    } finally {
+      await context.setOffline(false);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('cbsg-v56: turning MTB on offline when it was never fetched throws nothing; the layer stays empty', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    state.version = 'cbsg-v56-mtb-never';
+    const errors = await openApp(page, context);
+    await appReady(page);
+    expect(await cacheHolding(page, MTB)).toBeNull();
+    await context.setOffline(true);
+    try {
+      await page.reload({ waitUntil: 'load' });
+      await appReady(page);
+      await toggleMtb(page);
+      await page.waitForTimeout(1000);
+      expect(await page.evaluate(() => map.querySourceFeatures('mtb').length)).toBe(0);
+      expect(await page.evaluate(() => map.getLayoutProperty('mtb-trail', 'visibility'))).toBe('visible');
+      await page.getByRole('button', { name: 'Toggle mountain bike trails' }).click();   // and back off: still fine
+      await expect.poll(() => page.evaluate(() => map.getLayoutProperty('mtb-trail', 'visibility'))).toBe('none');
+      expect(await page.evaluate(() => Boolean(map.getLayer('cpn-line')) && map.isSourceLoaded('cpn'))).toBe(true);
+    } finally {
+      await context.setOffline(false);
+    }
+    expect(errors).toEqual([]);                                              // nothing threw
   });
 
   test('cbsg-v56: updating from a v55-shaped worker refetches CPN into the new cache and strands nothing', async ({ page }) => {

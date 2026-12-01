@@ -453,8 +453,8 @@ function checkServiceWorker() {
   assert(/^cbsg-v\d+$/.test(version), `sw.js: invalid VERSION ${version}`);
   const feedbackVersion = read('feedback.js').match(/const APP_VERSION\s*=\s*['"]([^'"]+)['"]/)?.[1];
   assert(feedbackVersion === version, `feedback.js: APP_VERSION ${feedbackVersion} must match sw.js VERSION ${version}`);
-  assert(assets.length === 32 && new Set(assets).size === assets.length,
-    `sw.js: expected 32 unique shell assets, received ${assets.length}`);
+  assert(assets.length === 33 && new Set(assets).size === assets.length,
+    `sw.js: expected 33 unique shell assets, received ${assets.length}`);
   for (const asset of assets) {
     const file = asset === './' ? 'index.html' : asset.replace(/^\.\//, '');
     assert(fs.existsSync(path.join(ROOT, file)), `sw.js: missing shell asset ${asset}`);
@@ -466,7 +466,7 @@ function checkServiceWorker() {
     'data/rail.lines.geojson', 'data/rail.meta.json', 'data/parks.polys.geojson', 'data/parks.meta.json',
     'data/mrt.json',
     'data/racks.points.geojson', 'data/racks.meta.json', 'data/closures.geojson', 'data/closures.meta.json',
-    'data/wx.zones.geojson'
+    'data/mtb.meta.json', 'data/wx.zones.geojson'
   ];
   for (const asset of required) assert(assets.includes(asset), `sw.js: required shell asset omitted: ${asset}`);
   assert(!assets.includes('data/graph.json'), 'sw.js: graph.json must not be eagerly precached');
@@ -480,7 +480,8 @@ function checkServiceWorker() {
     assert(!assets.includes(file) && supplemental.includes(file) && fs.existsSync(path.join(ROOT, file)),
       `sw.js: warmed file ${file} must exist, stay out of the shell and be a supplemental runtime asset`);
   }
-  assert(!warm.includes('data/graph.json'), 'sw.js: graph.json is cached on first use only, never warmed');
+  assert(!warm.includes('data/graph.json') && !warm.includes('data/mtb.lines.geojson'),
+    'sw.js: graph.json and the MTB lines (off by default) are cached on first use only, never warmed');
   assert((source.match(/self\.skipWaiting\(\)/g) || []).length === 1
     && /message[\s\S]*SKIP_WAITING[\s\S]*self\.skipWaiting\(\)/.test(source),
   'sw.js: skipWaiting must occur only after the explicit update message');
