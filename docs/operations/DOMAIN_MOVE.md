@@ -132,9 +132,11 @@ exist and https://cyclingbuddysg.com/ to serve it, and reports a failure until s
 1. **DNS** (section above), including the GitHub verification TXT. Wait until `dig` shows the records.
 2. **Repositories and certificates, before any code:** create `JiaenLin/cyclingbuddysg-web` (public,
    empty). In it and in `JiaenLin/cycling-buddy-sg-preview`: Settings → Pages → Source **GitHub
-   Actions**, then Custom domain `cyclingbuddysg.com` / `preview.cyclingbuddysg.com`; wait for the DNS
-   check and the certificate; tick **Enforce HTTPS**. The new apex serves a 404 until step 5 — nothing
-   points at it yet. The old preview path starts redirecting to the preview host (preview testers
+   Actions**, then Custom domain `cyclingbuddysg.com` / `preview.cyclingbuddysg.com`. With the GitHub
+   Actions source, GitHub does not run its DNS check or issue the certificate until the repository has
+   its first Pages deployment (observed 1 Dec 2026: `pages` and `pages/health` stay null on an empty
+   repository for hours), so the certificate and **Enforce HTTPS** wait for steps 4 and 5. The new apex
+   serves nothing until step 5, and nothing points at it yet. The old preview path starts redirecting to the preview host (preview testers
    reinstall; their `preview:` data on the old origin is not moved).
 3. **Merge v57** into `main` of the development repository through the protected PR flow; note the
    candidate SHA. Generate the baseline:
@@ -143,8 +145,11 @@ exist and https://cyclingbuddysg.com/ to serve it, and reports a failure until s
    watch its "Publish GitHub Pages" run; then
    `npm run release:verify-deployment -- release/baselines/cbsg-v57.json --url https://preview.cyclingbuddysg.com/`
    and a quick phone check.
-5. **New production:** push the same SHA to `cyclingbuddysg-web` `main`; watch the publish run. Check
-   it serves before anything points at it:
+5. **New production:** push the same SHA to `cyclingbuddysg-web` `main`; watch the publish run. Wait
+   for the certificate (`gh api repos/JiaenLin/cyclingbuddysg-web/pages --jq .https_certificate.state`
+   → `approved`, usually within an hour of the first deployment), then tick **Enforce HTTPS**
+   (`gh api -X PUT repos/JiaenLin/cyclingbuddysg-web/pages -F https_enforced=true`). Do the same for
+   the preview repository after step 4. Check it serves before anything points at it:
    `npm run release:verify-deployment -- release/baselines/cbsg-v57.json --url https://cyclingbuddysg.com/`
    (all assets match), `curl -sI https://cyclingbuddysg.com/` → `200`,
    `curl -s https://cyclingbuddysg.com/handoff.json` → `{"accept":false}`,
