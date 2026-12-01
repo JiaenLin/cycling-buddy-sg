@@ -138,7 +138,7 @@ exist and https://cyclingbuddysg.com/ to serve it, and reports a failure until s
    reinstall; their `preview:` data on the old origin is not moved).
 3. **Merge v57** into `main` of the development repository through the protected PR flow; note the
    candidate SHA. Generate the baseline:
-   `npm run release:manifest -- --tier 3 --justification "domain move, handoff off" --rollback <v50 SHA> --preview-url https://preview.cyclingbuddysg.com/`.
+   `npm run release:manifest -- --tier 3 --justification "domain move, handoff off" --rollback a6b918cbd262540775d1a72887a1f8c062fb063c --preview-url https://preview.cyclingbuddysg.com/`.
 4. **Preview:** `git push https://github.com/JiaenLin/cycling-buddy-sg-preview.git <SHA>:refs/heads/main`;
    watch its "Publish GitHub Pages" run; then
    `npm run release:verify-deployment -- release/baselines/cbsg-v57.json --url https://preview.cyclingbuddysg.com/`
@@ -215,4 +215,4 @@ the sheet, and About on the new address offers "Bring your saved places over".
 | Handoff or receiver bug | `git revert` the flip (`accept:false`, pin restored); push that SHA to `cyclingbuddysg-web` `main` first (fastest), then preview and legacy to re-align | moves stop within ~1 minute of the deploy; old data was never deleted, so a fixed release re-merges |
 | Canonical harming search | revert the canonical/`og:url` lines in a release | Google re-reads the old address as canonical |
 | Old address 301s (a domain was set on the old repo or on `jiaenlin.github.io`) | remove that custom domain immediately | the old path serves again; riders' storage was never touched. As a last resort a rescue page can be published from `JiaenLin/jiaenlin.github.io`, which shares the old origin and can read its storage |
-| Whole v57 | forward-version: a new commit restoring the previous release's runtime with a new `VERSION`, promoted to all three | DNS and repositories can stay as they are |
+| Whole v57 | forward-version: a new commit restoring the cbsg-v56 runtime (`a6b918c`) with a new `VERSION` (`cbsg-v58` or later), promoted to all three | DNS and repositories can stay as they are |
