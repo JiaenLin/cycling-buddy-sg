@@ -106,12 +106,12 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Same-origin static assets -> cache-first, scoped to this channel's SHELL cache
+  // Same-origin static assets -> cache-first, scoped to this channel's SHELL cache. Only a good response
+  // is stored: a 404/503 must never stand in for CPN or the routing graph for the rest of a version.
   if(sameOrigin){
     e.respondWith(
       caches.open(SHELL).then(cache => cache.match(req).then(hit => hit || fetch(req).then(res => {
-        const copy = res.clone();
-        cache.put(req, copy);
+        if(res.ok) cache.put(req, res.clone());
         return res;
       }).catch(() => hit)))
     );

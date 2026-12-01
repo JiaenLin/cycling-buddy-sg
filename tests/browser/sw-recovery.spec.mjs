@@ -83,7 +83,7 @@ test.describe('forward-versioned service-worker recovery drill', () => {
   test.afterAll(async () => {
     await new Promise(resolve => server.close(resolve));
   });
-  test.afterEach(() => { state.failAsset = null; state.legacyCpnShell = false; });
+  test.afterEach(() => { state.version = 'cbsg-drill-old'; state.failAsset = null; state.legacyCpnShell = false; });
 
   const CPN = '/data/cpn.lines.geojson';
   const cacheHolding = (page, file) => page.evaluate(async f => {
@@ -104,7 +104,21 @@ test.describe('forward-versioned service-worker recovery drill', () => {
     });
   });
   // controllerchange fires BEFORE the activate event runs, so wait for 'activated' (old caches reaped).
+  const installLegacy = async (page, version) => {
+    state.version = version;
+    state.legacyCpnShell = true;
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => window.registrationReady);
+    await expect.poll(() => page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return Boolean(navigator.serviceWorker.controller) && !registration.installing && !registration.waiting;
+    }), { timeout: 30000 }).toBe(true);
+  };
+  // A rider taps the update pill at human speed. Chromium can ignore a SKIP_WAITING posted in the same
+  // instant the page sees 'installed' (about 1 in 6 locally, with or without the v56 change), so the
+  // drill waits like a rider would before tapping.
   const activateWaiting = page => page.evaluate(async () => {
+    await new Promise(resolve => setTimeout(resolve, 750));
     const registration = await navigator.serviceWorker.getRegistration();
     const worker = registration.waiting;
     worker.postMessage('SKIP_WAITING');
@@ -152,6 +166,9 @@ test.describe('forward-versioned service-worker recovery drill', () => {
     state.failAsset = CPN;                                    // neither the page nor the install warm can get it
     const errors = await openApp(page, context);
     await page.evaluate(() => navigator.serviceWorker.ready);
+    // a failing CPN request through the worker is passed on but never cached (it would otherwise stand in
+    // for CPN until the next version)
+    expect(await page.evaluate(() => fetch('data/cpn.lines.geojson').then(r => r.status))).toBe(503);
     expect(await cacheHolding(page, CPN)).toBeNull();        // a failed warm did not fail the install
     // route once online so the graph is cached on first use, as any rider who has planned a route has it
     await page.getByRole('button', { name: 'Plan a ride' }).click();
@@ -178,12 +195,7 @@ test.describe('forward-versioned service-worker recovery drill', () => {
 
   test('cbsg-v56: updating from a v55-shaped worker refetches CPN into the new cache and strands nothing', async ({ page }) => {
     test.setTimeout(120_000);
-    state.version = 'cbsg-v55';
-    state.legacyCpnShell = true;
-    await page.goto(origin, { waitUntil: 'domcontentloaded' });
-    await page.evaluate(() => window.registrationReady);
-    await page.reload();
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await installLegacy(page, 'cbsg-v55');
     expect(await cacheHolding(page, CPN)).toBe('cbsg-v55-prod-shell');       // the old eager-shell entry
 
     state.version = 'cbsg-v56';
@@ -209,12 +221,8 @@ test.describe('forward-versioned service-worker recovery drill', () => {
 
   test('cbsg-v56: a failed CPN warm never blocks the update; CPN is then cached on first use', async ({ page }) => {
     test.setTimeout(120_000);
-    state.version = 'cbsg-v55-warmfail';
-    state.legacyCpnShell = true;
-    await page.goto(origin, { waitUntil: 'domcontentloaded' });
-    await page.evaluate(() => window.registrationReady);
-    await page.reload();
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await installLegacy(page, 'cbsg-v55-warmfail');
+    expect(await cacheHolding(page, CPN)).toBe('cbsg-v55-warmfail-prod-shell');
 
     state.version = 'cbsg-v56-warmfail';
     state.legacyCpnShell = false;
@@ -272,6 +280,9 @@ test.describe('forward-versioned service-worker recovery drill', () => {
       const registration = await navigator.serviceWorker.getRegistration();
       let changes = 0;
       navigator.serviceWorker.addEventListener('controllerchange', () => { changes += 1; });
+      // tap at human speed: Chromium can ignore a SKIP_WAITING posted the instant 'installed' is seen
+      // (a pre-existing flake of this drill, 3 in 8 locally with the v55 worker too)
+      await new Promise(resolve => setTimeout(resolve, 750));
       registration.waiting.postMessage('SKIP_WAITING');
       await new Promise(resolve => {
         if (registration.active?.scriptURL && !registration.waiting) resolve();
