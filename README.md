@@ -1,6 +1,7 @@
 # Cycling Buddy SG — the free cycling map for Singapore
 
-**Free for everyone:** https://jiaenlin.github.io/cycling-buddy-sg/
+**Free for everyone:** https://cyclingbuddysg.com/ (formerly https://jiaenlin.github.io/cycling-buddy-sg/,
+which keeps working and moves your saved places across)
 
 The whole of cycling Singapore on one installable, **offline-capable** map: the 7 Park Connector
 (PCN) loops, LTA's cycling paths, the Rail Corridor, every park and nature reserve, and bike

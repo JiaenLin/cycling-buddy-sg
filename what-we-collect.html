@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>What we collect · Cycling Buddy SG</title>
 <meta name="description" content="What Cycling Buddy SG collects, in plain words: no accounts, your location stays on your phone, anonymous visit counts, and our free-forever pledge. 简体中文版本见本页。">
-<link rel="canonical" href="https://jiaenlin.github.io/cycling-buddy-sg/what-we-collect.html">
+<link rel="canonical" href="https://cyclingbuddysg.com/what-we-collect.html">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -105,6 +105,11 @@
       <li><code>retained-w4</code> — once ever, if you use the app again exactly four weeks after your first counted week</li>
     </ul>
     <p>Opening the app, browsing the map or checking the weather does not send a weekly count.</p>
+    <p>While the app moves to its new address, two more counts, by name:</p>
+    <ul class="wc-events">
+      <li><code>handoff-out</code> — the old address sent you on to cyclingbuddysg.com with your saved places</li>
+      <li><code>handoff-in</code> — the new address received them; it is counted instead of a visit for that page</li>
+    </ul>
     <p>Each of these event counts sends only the event's name, your screen width and the bot check. Unlike a visit, it does not include the website that sent you here. It never includes where you are, your route, your ride, or what you searched. The three weekly counts carry no device ID and are sent without a GoatCounter session, so they are not linked to your visits.</p>
     <p>The feedback page and this page send no counts.</p>
   </section>
@@ -119,6 +124,7 @@
       <li>two week labels (such as 2026-W49): the last week your use was counted and your first counted week, so each week is counted only once — no ID</li>
       <li>offline map data: the app itself, its map layers, routing data, and map areas you have viewed</li>
       <li>your light or dark theme choice</li>
+      <li>if you came from the old address: when your places were brought over from the old address</li>
     </ul>
     <p>GPX files and pictures you save go only where you save or share them.</p>
     <p>The feedback page also keeps, on your phone: the name to credit, reports waiting to send, which reports you liked, and the random vote code.</p>
@@ -128,18 +134,26 @@
     <h2 id="en-services">Services your phone connects to</h2>
     <p>Your phone talks to these services directly. Like any website, each one can see your IP address, which hints at your general area, and basic browser details.</p>
     <ul>
-      <li><b>GitHub Pages</b> — hosts the app's files.</li>
+      <li><b>GitHub Pages</b> — hosts the app's files, at cyclingbuddysg.com and at the old address, jiaenlin.github.io.</li>
       <li><b>OpenFreeMap</b> — the background map.</li>
       <li><b>data.gov.sg</b> — NEA rain forecast, temperature, UV and PM2.5. Everyone gets the same island-wide data, and your phone picks the nearest reading.</li>
       <li><b>GoatCounter</b> — the visit counts above.</li>
-      <li><b>Cloudflare</b> — runs our feedback service, used only on the feedback page.</li>
+      <li><b>Cloudflare</b> — runs our feedback service, used on the feedback page, and by the old address to send reports still waiting on your phone before it moves you on.</li>
     </ul>
     <p>Links to other websites, such as an official diversion map, open those sites. They have their own privacy policies.</p>
   </section>
 
+  <section aria-labelledby="en-move">
+    <h2 id="en-move">Moving to cyclingbuddysg.com</h2>
+    <p>The app's address is now <b>cyclingbuddysg.com</b>. The old address, jiaenlin.github.io/cycling-buddy-sg, keeps working.</p>
+    <p>Your browser keeps each website's data separately. So when you open the old address, it brings these along to the new one: your saved places and recent destinations, your theme choice, the name to credit, the random vote code, which reports you liked, and the two week labels.</p>
+    <p>They travel inside the link itself, in the part after the “#”. Browsers never send that part to any server: not to us, not to GitHub, not to GoatCounter. A ride you are still recording and cached weather stay behind; reports waiting to send are sent first.</p>
+    <p>Before moving you, the old address checks a small file on cyclingbuddysg.com to make sure the new address is up. Nothing is deleted at the old address.</p>
+  </section>
+
   <section aria-labelledby="en-clear">
     <h2 id="en-clear">Clear your data</h2>
-    <p>In your browser's settings, delete the site data for <b>jiaenlin.github.io</b>. This removes everything the app keeps in your browser: saved places, any ride in progress, cached weather and offline maps.</p>
+    <p>In your browser's settings, delete the site data for <b>cyclingbuddysg.com</b> (and <b>jiaenlin.github.io</b> if you used the old address). This removes everything the app keeps in your browser: saved places, any ride in progress, cached weather and offline maps.</p>
     <p>Feedback you have already sent is not on your phone. To have it removed, ask on the feedback page.</p>
   </section>
 
@@ -245,6 +259,11 @@
       <li><code>retained-w4</code>：只发送一次，如果你在第一次被统计的那一周之后，整整四周后再次使用应用</li>
     </ul>
     <p>打开应用、浏览地图或查看天气，都不会发送每周统计。</p>
+    <p>应用迁往新网址期间，还会按名称发送两项统计：</p>
+    <ul class="wc-events">
+      <li><code>handoff-out</code>：旧网址把你连同收藏的地点转到 cyclingbuddysg.com</li>
+      <li><code>handoff-in</code>：新网址收到了这些资料；这次页面载入以它代替一次访问统计</li>
+    </ul>
     <p>每次事件统计只发送事件名称、屏幕宽度和机器人检查结果。和访问统计不同，它不包括把你带到这里的网站，也从不包括你的位置、路线、骑行轨迹或搜索内容。三项每周统计没有设备 ID，发送时也不使用 GoatCounter 会话，所以不会和你的访问关联起来。</p>
     <p>反馈页面和本页面不发送任何统计。</p>
   </section>
@@ -259,6 +278,7 @@
       <li>两个周标签（例如 2026-W49）：你的使用最近一次被统计的那一周，以及第一次被统计的那一周，确保每周只统计一次；没有任何 ID</li>
       <li>离线地图资料：应用本身、地图图层、路线资料，以及你看过的地图区域</li>
       <li>你选择的浅色或深色主题</li>
+      <li>如果你从旧网址转来：收藏的地点从旧网址转过来的时间</li>
     </ul>
     <p>你保存的 GPX 文件和图片，只会去到你保存或分享的地方。</p>
     <p>反馈页面也会在手机上保存：署名、等待发送的报告、你点过赞的报告，以及随机投票代码。</p>
@@ -268,18 +288,26 @@
     <h3 id="zh-services">手机会直接连接的服务</h3>
     <p>你的手机会直接连接以下服务。和任何网站一样，它们都能看到你的 IP 地址（可以大致看出你所在的区域）和基本的浏览器信息。</p>
     <ul>
-      <li><b>GitHub Pages</b>：托管应用文件。</li>
+      <li><b>GitHub Pages</b>：托管应用文件，包括 cyclingbuddysg.com 和旧网址 jiaenlin.github.io。</li>
       <li><b>OpenFreeMap</b>：底图。</li>
       <li><b>data.gov.sg</b>：NEA 降雨预报、气温、紫外线和 PM2.5。所有人拿到的都是同一份全岛资料，由你的手机选出最近的读数。</li>
       <li><b>GoatCounter</b>：上面提到的访问统计。</li>
-      <li><b>Cloudflare</b>：运行我们的反馈服务，只在反馈页面使用。</li>
+      <li><b>Cloudflare</b>：运行我们的反馈服务，在反馈页面使用；旧网址把你转走之前，也用它发送还在手机上等待发送的报告。</li>
     </ul>
     <p>点击其他网站的链接（例如官方的改道地图）会打开那些网站，它们有各自的隐私政策。</p>
   </section>
 
+  <section aria-labelledby="zh-move">
+    <h3 id="zh-move">迁往 cyclingbuddysg.com</h3>
+    <p>应用的网址现在是 <b>cyclingbuddysg.com</b>。旧网址 jiaenlin.github.io/cycling-buddy-sg 仍然可以使用。</p>
+    <p>浏览器会把每个网站的资料分开保存。所以你打开旧网址时，它会把以下资料带到新网址：收藏的地点和最近的目的地、你选择的主题、署名、随机投票代码、你点过赞的报告，以及两个周标签。</p>
+    <p>这些资料放在链接本身里“#”后面的部分。浏览器从不把这部分发送给任何服务器：不会给我们，不会给 GitHub，也不会给 GoatCounter。正在记录的骑行和天气缓存会留在原处；等待发送的报告会先发送出去。</p>
+    <p>把你转走之前，旧网址会先读取 cyclingbuddysg.com 上的一个小文件，确认新网址正常运作。旧网址上的资料不会被删除。</p>
+  </section>
+
   <section aria-labelledby="zh-clear">
     <h3 id="zh-clear">清除资料</h3>
-    <p>在浏览器设置里，删除 <b>jiaenlin.github.io</b> 的网站资料。这样会删除应用存放在浏览器里的一切：收藏的地点、正在记录的骑行、天气缓存和离线地图。</p>
+    <p>在浏览器设置里，删除 <b>cyclingbuddysg.com</b> 的网站资料（如果用过旧网址，也删除 <b>jiaenlin.github.io</b> 的）。这样会删除应用存放在浏览器里的一切：收藏的地点、正在记录的骑行、天气缓存和离线地图。</p>
     <p>已经发送的反馈不在你的手机上。如果想删除，请在反馈页面告诉我们。</p>
   </section>
 

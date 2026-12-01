@@ -2,14 +2,11 @@
    © 2026 Lin Jiaen · All rights reserved */
 const VERSION = 'cbsg-v56';
 
-// Preview and production are served from the SAME origin (jiaenlin.github.io) under different
-// sub-paths (/cycling-buddy-sg/ and /cycling-buddy-sg-preview/). CacheStorage is per-ORIGIN, so
-// without namespacing the two channels share cache buckets AND — worse — each channel's activate
-// step used to delete every cache that was not the current version's, which meant a newer preview
-// deploy would wipe the *production* app's offline shell on any browser that had visited both.
-// Namespacing every cache by channel, scoping all cache reads to this channel's named caches, and
-// only ever deleting this channel's own caches keeps the two installs completely independent.
-const CHANNEL = self.location.pathname.includes('/cycling-buddy-sg-preview/') ? 'preview' : 'prod';
+// Channel: preview on preview.cyclingbuddysg.com or the old /cycling-buddy-sg-preview/ path. On
+// jiaenlin.github.io both channels share one origin and CacheStorage, so caches are named per channel
+// and only this channel's own are read or reaped (v42→v43: a preview deploy wiped production's shell).
+const CHANNEL = (self.location.hostname === 'preview.cyclingbuddysg.com'
+  || self.location.pathname.includes('/cycling-buddy-sg-preview/')) ? 'preview' : 'prod';
 const SHELL = VERSION + '-' + CHANNEL + '-shell';
 const TILES = VERSION + '-' + CHANNEL + '-tiles';
 const TILE_MAX = 800; // cap runtime tile cache entries
@@ -75,6 +72,9 @@ self.addEventListener('fetch', e => {
   if(req.method !== 'GET') return;
   const url = new URL(req.url);
   const sameOrigin = url.origin === self.location.origin;
+
+  // Domain-move kill switch (handoff.js): always the live answer, never cached.
+  if(url.pathname.endsWith('/handoff.json')) return;
 
   // Analytics beacon (GoatCounter) -> never cache; let the pixel/beacon hit the network directly
   // so counts always register and the tile cache stays clean. (gc.zgo.at kept for older clients.)

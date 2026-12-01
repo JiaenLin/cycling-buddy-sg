@@ -46,14 +46,15 @@
     return { events, state: { last: week, first: first || week } };
   }
 
-  // Same channel rule as sw.js and index.html. Preview shares production's origin (and therefore its
-  // localStorage), so app.js keys the stored weeks with storeKey() (preview gets its own) and events
-  // get a "preview/" prefix: production rows in GoatCounter stay clean while preview can still verify
-  // the events end to end.
-  function channelOf(pathname){ return String(pathname || '').indexOf('/cycling-buddy-sg-preview/') === -1 ? 'prod' : 'preview'; }
+  // Same channel rule as sw.js and index.html (preview host, or the old preview sub-path, where preview
+  // shares production's origin and app.js keys the stored weeks with storeKey()). Preview events get a
+  // "preview/" prefix: production rows in GoatCounter stay clean while preview can still verify them.
+  function channelOf(pathname, hostname){
+    return hostname === 'preview.cyclingbuddysg.com' || String(pathname || '').indexOf('/cycling-buddy-sg-preview/') !== -1 ? 'preview' : 'prod';
+  }
   function eventPath(name, channel){ return (channel === 'preview' ? 'preview/' : '') + name; }
 
-  // Run on each qualifying action: env = {load, save, gc, now, pathname, online}, where load() and
+  // Run on each qualifying action: env = {load, save, gc, now, pathname, host, online}, where load() and
   // save(text) read and write this channel's stored weeks. Never throws; any obstacle (counter
   // missing/blocked/opted out, offline, storage unreadable or unwritable) sends nothing and stores
   // nothing, so the next qualifying action that week simply tries again — no queue, no timer. State
@@ -69,7 +70,7 @@
       const next = decide(stored, isoWeek(env.now));
       if(!next) return [];
       env.save(JSON.stringify(next.state));
-      const channel = channelOf(env.pathname);
+      const channel = channelOf(env.pathname, env.host);
       for(const name of next.events){
         const path = eventPath(name, channel);
         gc.count({ path, title: path, event: true, referrer: '', no_session: true });
