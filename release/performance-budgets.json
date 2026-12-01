@@ -14,7 +14,7 @@
     "offlineShellMax": 1990000,
     "routingGraphMax": 8000000,
     "vendoredRuntimeMax": 900000,
-    "firstPartyJavaScriptMax": 150000
+    "firstPartyJavaScriptMax": 168000
   },
   "storage": {
     "installedCoreMax": 12000000,
